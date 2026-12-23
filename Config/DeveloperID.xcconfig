@@ -1,0 +1,18 @@
+// The app on GitHub Releases, signed for download outside the App Store.
+//
+// It has the iPhone app's bundle id. That gives both the same iCloud
+// container, and the same Keychain group: an app's own is its team and
+// bundle id, and the iPhone app names no other.
+//
+// The profile is a Developer ID one for Mac Catalyst. Without it macOS
+// will not open an app that uses iCloud.
+SHELF_BUNDLE_ID = dev.shelf.reader.app
+SHELF_CLOUD_CONTAINER = iCloud.$(SHELF_BUNDLE_ID)
+SHELF_ENTITLEMENTS = Config/DeveloperID.entitlements
+SHELF_DEVELOPMENT_TEAM = WMYQ9VKQQD
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = Developer ID Application
+PROVISIONING_PROFILE_SPECIFIER = Shelf Developer ID
+// Notarization wants a timestamp, and turns away an app a debugger can join.
+OTHER_CODE_SIGN_FLAGS = --timestamp
+CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO

@@ -1,0 +1,8 @@
+// Runs on this Mac with no Apple account: ad-hoc signed, so iCloud backup
+// is off. Its own bundle id keeps it apart from an installed Shelf.
+SHELF_BUNDLE_ID = dev.shelf.reader.mac
+SHELF_CLOUD_CONTAINER =
+SHELF_ENTITLEMENTS = Config/Development.entitlements
+SHELF_DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -

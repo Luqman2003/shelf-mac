@@ -1,0 +1,137 @@
+name: Shelf
+options:
+  bundleIdPrefix: dev.shelf
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+# Debug, Release and DeveloperID make the whole app; only the last is signed
+# for other people's Macs, and has iCloud. The AppStore pair defines
+# APP_STORE, which leaves out finding new books through a server, its
+# extensions and the Ko-fi link, as the iPhone app does.
+configs:
+  Debug: debug
+  Release: release
+  DeveloperID: release
+  AppStoreDebug: debug
+  AppStore: release
+
+configFiles:
+  Debug: Config/Development.xcconfig
+  Release: Config/Development.xcconfig
+  DeveloperID: Config/DeveloperID.xcconfig
+  AppStoreDebug: Config/AppStore.xcconfig
+  AppStore: Config/AppStore.xcconfig
+
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Language mode 5: Readium 3 is written for it.
+    SWIFT_VERSION: "5.0"
+    DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+  configs:
+    AppStoreDebug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG APP_STORE
+    AppStore:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: APP_STORE
+
+packages:
+  Readium:
+    url: https://github.com/readium/swift-toolkit
+    exactVersion: 3.11.1
+
+targets:
+  Shelf:
+    type: application
+    # Mac Catalyst is an iOS target whose only destination is the Mac.
+    platform: iOS
+    supportedDestinations: [macCatalyst]
+    sources: [Shelf]
+    dependencies:
+      - package: Readium
+        product: ReadiumShared
+      - package: Readium
+        product: ReadiumStreamer
+      - package: Readium
+        product: ReadiumNavigator
+    settings:
+      base:
+        PRODUCT_NAME: Shelf
+        # The Mac's own idiom: drawn at real size, not an iPad's at 77%.
+        # Set here because XcodeGen gives each target a value of its own.
+        TARGETED_DEVICE_FAMILY: "6"
+        PRODUCT_BUNDLE_IDENTIFIER: $(SHELF_BUNDLE_ID)
+        DEVELOPMENT_TEAM: $(SHELF_DEVELOPMENT_TEAM)
+        CODE_SIGN_ENTITLEMENTS: $(SHELF_ENTITLEMENTS)
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Shelf/Info.plist
+      properties:
+        CFBundleDisplayName: Shelf
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.books
+        # Blank in a build signed without iCloud. See CloudProfile.
+        ShelfCloudContainer: $(SHELF_CLOUD_CONTAINER)
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          # http:// only for localhost, *.local and private addresses.
+          NSAllowsLocalNetworking: true
+        # Without this, closing the window quits the app. ShelfApp takes
+        # out the New Window command that comes with it.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        # Catalyst apps get both by default, which let macOS end the app
+        # without telling it: the last page read would be lost, and with
+        # its window closed it would stop checking your groups.
+        NSSupportsSuddenTermination: false
+        NSSupportsAutomaticTermination: false
+        NSLocalNetworkUsageDescription: Shelf connects to the book server on your home network.
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.shelf.reader.source
+            CFBundleURLSchemes: [shelf]
+        UIAppFonts:
+          - Manrope.ttf
+          - Newsreader.ttf
+          - Literata.ttf
+          - Literata-Italic.ttf
+          - AtkinsonHyperlegible-Regular.ttf
+          - AtkinsonHyperlegible-Bold.ttf
+          - AtkinsonHyperlegible-Italic.ttf
+          - AtkinsonHyperlegible-BoldItalic.ttf
+          - CourierPrime-Regular.ttf
+          - CourierPrime-Bold.ttf
+          - CourierPrime-Italic.ttf
+          - CourierPrime-BoldItalic.ttf
+
+  ShelfTests:
+    type: bundle.unit-test
+    platform: iOS
+    supportedDestinations: [macCatalyst]
+    sources: [ShelfTests]
+    dependencies:
+      - target: Shelf
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Shelf:
+    build:
+      targets:
+        Shelf: all
+    test:
+      targets: [ShelfTests]
+    archive:
+      config: DeveloperID
+  Shelf App Store:
+    build:
+      targets:
+        Shelf: all
+    run:
+      config: AppStoreDebug
+    archive:
+      config: AppStore

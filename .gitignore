@@ -1,0 +1,7 @@
+.DS_Store
+build/
+*.xcodeproj
+xcuserdata/
+.swiftpm/
+# Written by xcodegen from project.yml.
+Shelf/Info.plist

@@ -1,0 +1,7 @@
+// The app Apple gets. It has the iPhone app's bundle id, so the store
+// treats them as one app and both reach the same iCloud backup.
+SHELF_BUNDLE_ID = dev.shelf.reader.app
+SHELF_CLOUD_CONTAINER = iCloud.$(SHELF_BUNDLE_ID)
+SHELF_ENTITLEMENTS = Config/AppStore.entitlements
+SHELF_DEVELOPMENT_TEAM = WMYQ9VKQQD
+CODE_SIGN_STYLE = Automatic
