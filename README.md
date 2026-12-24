@@ -1,11 +1,19 @@
-# Shelf for Mac
+<div align="center">
+  <img src="docs/logo.svg" width="96" alt="Shelf logo">
+  <h1>Shelf for Mac</h1>
+  <p><strong>A reading app for a library you keep yourself</strong></p>
+  <p>
+    <a href="https://github.com/Luqman2003/shelf-mac/releases/latest">Download</a> ·
+    <a href="https://apps.apple.com/app/id6846961731">Shelf for iPhone</a> ·
+    <a href="https://luqman2003.github.io/shelf-server/">Help</a> ·
+    <a href="https://luqman2003.github.io/shelf-server/privacy">Privacy</a>
+  </p>
+</div>
 
-A reading app for a library you keep yourself. It opens EPUB books and CBZ
-comics from your own server or your Mac, and starts with the free classics of
-Project Gutenberg. It goes with
-[Shelf for iPhone](https://apps.apple.com/app/id6846961731): sign in to both
-with the same Apple account and your library, servers, profile and groups
-follow you.
+Shelf opens EPUB books and CBZ comics from your own server or your Mac, and
+starts with the free classics of Project Gutenberg. Sign in to it and Shelf for
+iPhone with the same Apple account, and your library, servers, profile and
+groups follow you.
 
 ![Shelf for Mac, showing the Discover page](docs/screenshot.png)
 
