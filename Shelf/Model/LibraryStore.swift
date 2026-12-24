@@ -652,6 +652,9 @@ final class LibraryStore {
         for index in works.indices {
             guard let key = works[index].syncKey, let book = merged.books[key] else { continue }
             known.insert(key)
+            // Added again elsewhere after a removal: with its old date here, the
+            // removal would go on taking the chapters found on this device.
+            works[index].addedAt = book.addedAt
             if works[index].take(book) { moved.append(works[index]) }
         }
         let gone = works.filter { work in work.syncKey.map { merged.books[$0] == nil } ?? false }

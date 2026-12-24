@@ -119,6 +119,21 @@ struct LibrarySyncTests {
         #expect(phone.library.works.count == 1)
     }
 
+    /// And what the other finds and reads afterwards counts.
+    @Test func aSeriesRemovedAndAddedAgainGoesOnGrowingOnTheOther() async throws {
+        phone.library.add(chapter(1))
+        await settle(phone, mac)
+        phone.library.removeSeries(key: try #require(chapter(1).seriesKey))
+        phone.library.add(chapter(1))
+        await settle(phone, mac)
+
+        mac.library.add(chapter(2))
+        read(mac, to: 0.5)
+        await settle(mac, phone)
+        #expect(titles(mac) == ["Harbor 1", "Harbor 2"] && titles(phone) == titles(mac))
+        #expect(phone.library.works.contains { $0.progress > 0.4 })
+    }
+
     @Test func aLostLibraryComesBackRatherThanEmptyingTheOther() async {
         phone.library.add(novel("Emma"))
         await settle(phone, mac)
