@@ -109,11 +109,8 @@ private struct ComicStrip<Page: View>: View {
     /// The page across the top, as the strip last saw it. A pager page that
     /// differs is somewhere to go: the scrubber, or a comment's page.
     @State private var topPage: Int?
-    /// Whether the strip has been moved to the page it opens on. Until then
-    /// the first page is across the top, and reporting it would lose your
-    /// place.
-    @State private var isPlaced = false
-
+    /// Sent to a page, and not yet seen to move.
+    @State private var isGoing = false
     var body: some View {
         Zoomable(zoom: pager.zoom, gestures: gestures) {
             ScrollViewReader { proxy in
@@ -125,7 +122,7 @@ private struct ComicStrip<Page: View>: View {
                                     let frame = geometry.frame(in: .scrollView)
                                     return frame.minY <= 1 && frame.maxY > 1
                                 } action: { isAtTop in
-                                    guard isPlaced, isAtTop, topPage != index else { return }
+                                    guard pager.isScrolledByHand, isAtTop, topPage != index else { return }
                                     topPage = index
                                     pager.scrolled(to: index)
                                 }
@@ -143,12 +140,15 @@ private struct ComicStrip<Page: View>: View {
                         room: geometry.contentSize.height - geometry.containerSize.height,
                         height: geometry.containerSize.height
                     )
-                } action: { _, now in pager.scrolled = now }
-                .onAppear {
-                    go(to: pager.page, with: proxy)
-                    // After the scroll has been applied, not before.
-                    DispatchQueue.main.async { isPlaced = true }
+                } action: { old, now in
+                    pager.scrolled = now
+                    // A mouse wheel may have no phases to go by. This moved
+                    // with nothing laid out anew, and `go` did not move it.
+                    guard old.room == now.room, old.height == now.height else { return }
+                    if isGoing { isGoing = false } else { pager.isScrolledByHand = true }
                 }
+                .onAppear { go(to: pager.page, with: proxy) }
+                .onScrollPhaseChange { _, phase in if phase != .idle { pager.isScrolledByHand = true } }
                 .onChange(of: pager.page) { _, now in
                     if now != topPage { go(to: now, with: proxy) }
                 }
@@ -164,6 +164,8 @@ private struct ComicStrip<Page: View>: View {
 
     private func go(to page: Int, with proxy: ScrollViewProxy) {
         topPage = page
+        pager.isScrolledByHand = false
+        isGoing = true
         proxy.scrollTo(page, anchor: .top)
     }
 }

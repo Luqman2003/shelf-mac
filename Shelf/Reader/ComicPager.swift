@@ -66,6 +66,14 @@ final class ComicPager {
         }
     }
     private var isStripAtEnd = false
+    /// Whether you have scrolled the strip, by hand or with the keys, since
+    /// it was last put on a page.
+    ///
+    /// Until you do, a page across the top is not one you went to. The first
+    /// page is there before the strip has moved to yours, and the page before
+    /// yours can be while those above change height. Counting either would
+    /// save it as your place, here and on your other devices.
+    @ObservationIgnored var isScrolledByHand = false
 
     let zoom = PageZoom()
 
@@ -127,6 +135,7 @@ final class ComicPager {
 
     func scroll(by distance: CGFloat) -> Bool {
         guard distance > 0 ? !scrolled.isAtBottom : !scrolled.isAtTop else { return false }
+        isScrolledByHand = true
         withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: 0.2)) {
             scroll.scrollTo(y: min(max(scrolled.offset + distance, 0), scrolled.room))
         }
