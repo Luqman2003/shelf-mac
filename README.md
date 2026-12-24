@@ -31,7 +31,7 @@ No ads, no tracking, no analytics. The
 [privacy policy](https://luqman2003.github.io/shelf-server/privacy) says what
 goes where.
 
-## Build it
+## Build from source
 
 Needs Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
