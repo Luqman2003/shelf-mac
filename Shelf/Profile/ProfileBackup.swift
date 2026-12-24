@@ -62,6 +62,13 @@ final class ProfileBackup {
     private static let owedRestoreKey = "profile.owedRestore"
 
     @ObservationIgnored private let cloudProfile: ProfileCloud?
+    /// The library's own copy, brought into line after the profile's.
+    @ObservationIgnored private let cloudLibrary: ProfileCloud?
+    /// Books on this shelf that are now where another device was.
+    @ObservationIgnored var placesTaken: (([Work]) -> Void)?
+    /// Whether a book is open. Nothing on the shelf changes under it.
+    @ObservationIgnored private let isReading: @MainActor () -> Bool
+    @ObservationIgnored private var pendingLibrary: Task<Void, Never>?
     @ObservationIgnored private var cloudSync: Task<Void, Never>?
     /// Something changed here while the copy was going up.
     @ObservationIgnored private var changedMeanwhile = false
@@ -80,12 +87,15 @@ final class ProfileBackup {
 
     init(
         store: LibraryStore, clubs: ClubStore, photo: ProfilePhoto = .shared,
-        cloud cloudProfile: ProfileCloud? = CloudProfile.available, history: ProfileHistory = ProfileHistory()
+        cloud cloudProfile: ProfileCloud? = CloudProfile.available, library cloudLibrary: ProfileCloud? = nil,
+        history: ProfileHistory = ProfileHistory(), isReading: @escaping @MainActor () -> Bool = { ReaderPresence.shared.isOpen }
     ) {
         self.store = store
         self.clubs = clubs
         self.photo = photo
         self.cloudProfile = cloudProfile
+        self.cloudLibrary = cloudLibrary
+        self.isReading = isReading
         self.history = history
         lastExported = history.defaults.object(forKey: Self.lastExportedKey) as? Date
         cloudOn = history.defaults.object(forKey: Self.cloudOnKey) as? Bool ?? true
@@ -370,6 +380,12 @@ extension ProfileBackup {
             } catch CloudProfile.Problem.changedMeanwhile {
                 try await exchange(with: cloudProfile)
             }
+            guard let cloudLibrary else { return }
+            do {
+                try await exchangeLibrary(with: cloudLibrary)
+            } catch CloudProfile.Problem.changedMeanwhile {
+                try await exchangeLibrary(with: cloudLibrary)
+            }
         } catch {
             cloud = .failed(CloudProfile.sentence(for: error))
         }
@@ -402,6 +418,63 @@ extension ProfileBackup {
         cloud = .saved(latest.savedAt)
     }
 
+    /// The library, the same way. After the profile, which brings the
+    /// servers its books come from.
+    ///
+    /// Hundreds of chapters take a moment to read and write, so that is
+    /// done off the main thread. What is between waits for nothing, for
+    /// the reason `exchange` gives.
+    private func exchangeLibrary(with cloudLibrary: ProfileCloud) async throws {
+        let remote = try await cloudLibrary.fetch()
+        guard cloudOn else { return }
+        var copy: SyncedLibrary?
+        if let data = remote?.data {
+            copy = await Task.detached { try? JSONDecoder().decode(SyncedLibrary.self, from: data) }.value
+            // Never written over: it may be a newer version's.
+            guard copy != nil else { throw CloudProfile.Problem.unreadable }
+            guard cloudOn else { return }
+        }
+        let mine = store.synced
+        let merged = copy.map(mine.merged(with:)) ?? mine
+        // Closing the book looks again.
+        if !isReading() {
+            let moved = store.takeBooks(merged)
+            if !moved.isEmpty { placesTaken?(moved) }
+        }
+        guard merged != copy else { return }
+        let data = try await Task.detached { try Self.encoded(merged) }.value
+        guard cloudOn else { return }
+        _ = try await cloudLibrary.save(data, over: remote)
+    }
+
+    /// For a question about removing these: that they leave your other
+    /// devices too. Empty when they don't.
+    func removedElsewhere(_ works: [Work]) -> String {
+        guard cloudLibrary != nil, cloudOn, works.contains(where: { $0.syncKey != nil }) else { return "" }
+        return "It’s removed from your other devices too. "
+    }
+
+    /// The library has changed: a copy in two seconds, as `schedule` does
+    /// for the profile.
+    func scheduleLibrary() {
+        guard cloudLibrary != nil, cloudOn else { return }
+        pendingLibrary?.cancel()
+        pendingLibrary = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            await sendLibrary()
+        }
+    }
+
+    /// At once, if anything waits: for the app leaving the screen.
+    func sendLibrary() async {
+        guard pendingLibrary != nil else { return }
+        pendingLibrary?.cancel()
+        pendingLibrary = nil
+        changedMeanwhile = cloudSync != nil
+        await syncCloud()
+    }
+
     /// Another Apple account's copy is nothing this device has seen, and
     /// what was changed or removed under the last one must not replace
     /// anything in it.
@@ -410,6 +483,7 @@ extension ProfileBackup {
         guard account != last else { return }
         if last != nil {
             history.forgetDates()
+            store.forgetRemovedBooks()
             defaults.removeObject(forKey: Self.cloudTagKey)
         }
         defaults.set(account, forKey: Self.cloudAccountKey)
@@ -465,10 +539,10 @@ extension ProfileBackup {
 
     /// The same profile is always the same bytes, so a launch with
     /// nothing new to save saves nothing.
-    private static func encoded(_ snapshot: Snapshot) throws -> Data {
+    private nonisolated static func encoded(_ copy: some Encodable) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        return try encoder.encode(snapshot)
+        return try encoder.encode(copy)
     }
 
     /// Coming back to the app: what another device has saved since.
@@ -500,6 +574,7 @@ extension ProfileBackup {
     func deleteCloudCopy() async throws {
         do {
             try await cloudProfile?.delete()
+            try await cloudLibrary?.delete()
             defaults.removeObject(forKey: Self.cloudTagKey)
         } catch {
             throw CloudFailure(errorDescription: CloudProfile.sentence(for: error))

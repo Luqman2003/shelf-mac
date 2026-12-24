@@ -51,4 +51,42 @@ struct AddingBooksTests {
         #expect(adder.added == nil)
         #expect(adder.failure == nil)
     }
+
+    @Test func aBookOpenedTwiceFromFinderIsAddedOnce() async throws {
+        let adder = BookAdder()
+        let book = try file("dracula-\(UUID()).epub")
+        defer { store.works.compactMap(\.fileURL).forEach { try? FileManager.default.removeItem(at: $0) } }
+
+        await adder.open(book, in: store).value
+        #expect(store.works.count == 1)
+        #expect(adder.toShow == store.works.first?.id)
+        // Its page, rather than its place on the shelf.
+        #expect(adder.added == nil)
+
+        adder.hasShown()
+        await adder.open(book, in: store).value
+        #expect(store.works.count == 1)
+        #expect(adder.toShow == store.works.first?.id)
+    }
+
+    @Test func severalBooksOpenedTogetherAreAllAdded() async throws {
+        let adder = BookAdder()
+        defer { store.works.compactMap(\.fileURL).forEach { try? FileManager.default.removeItem(at: $0) } }
+        for name in ["a", "b", "c"] {
+            let url = try file("\(name)-\(UUID()).epub")
+            try Data("book \(name)".utf8).write(to: url)
+            adder.open(url, in: store)
+        }
+        await adder.open(try file("photos-\(UUID()).zip"), in: store).value
+        #expect(store.works.count == 3)
+        #expect(adder.toShow == nil)
+        #expect(adder.failure != nil)
+    }
+
+    @Test func finderOffersShelfForBooks() throws {
+        let types = try #require(Bundle.main.object(forInfoDictionaryKey: "CFBundleDocumentTypes") as? [[String: Any]])
+        #expect(types.allSatisfy { $0["LSHandlerRank"] as? String == "Alternate" })
+        #expect(types.contains { ($0["LSItemContentTypes"] as? [String]) == ["org.idpf.epub-container"] })
+        #expect(types.contains { ($0["CFBundleTypeExtensions"] as? [String]) == ["cbz"] })
+    }
 }

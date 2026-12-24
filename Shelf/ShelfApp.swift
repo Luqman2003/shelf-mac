@@ -10,6 +10,9 @@ struct ShelfApp: App {
     @State private var backup: ProfileBackup
     @State private var activity: ActivityStore
     @State private var places: PlaceSync
+    /// Nothing on this Mac yet, as the app opened. Asked once: what iCloud
+    /// brings back while Welcome is open must not end it.
+    private let isNewHere: Bool
 
     init() {
         let libraryStore   = LibraryStore()
@@ -17,7 +20,7 @@ struct ShelfApp: App {
         let servers        = libraryStore.sources
         Task.detached(priority: .utility) { DiscoverCache.tidy(keeping: servers) }
         let clubs          = ClubStore()
-        let backup         = ProfileBackup(store: libraryStore, clubs: clubs)
+        let backup         = ProfileBackup(store: libraryStore, clubs: clubs, library: CloudProfile.library)
         let activity       = ActivityStore(clubs: clubs)
         let follows        = Follows(store: libraryStore)
         let places         = PlaceSync(store: libraryStore)
@@ -60,6 +63,10 @@ struct ShelfApp: App {
         libraryStore.sourcesChanged = {
             MainActor.assumeIsolated { backup.schedule() }
         }
+        libraryStore.booksChanged = {
+            MainActor.assumeIsolated { backup.scheduleLibrary() }
+        }
+        backup.placesTaken = { places.took($0) }
         libraryStore.placeChanged = { ids in
             MainActor.assumeIsolated { places.moved(ids) }
         }
@@ -94,6 +101,7 @@ struct ShelfApp: App {
         LaunchOptions.openTab.map { UserDefaults.standard.set($0.rawValue, forKey: RootTab.key) }
         LaunchOptions.addSampleBooks(to: libraryStore)
         #endif
+        isNewHere = Gutenberg.isUntouched(sources: libraryStore.sources, works: libraryStore.works)
         // Fonts added in Settings › Reader, so their tiles draw in them.
         CustomFonts.registerAll()
         Self.styleNavigationBars()
@@ -149,7 +157,7 @@ struct ShelfApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView(isNewHere: isNewHere)
                 .environment(libraryStore)
                 .environment(clubs)
                 .environment(follows)
@@ -163,10 +171,10 @@ struct ShelfApp: App {
     }
 }
 
-/// Takes out what SwiftUI's own commands cannot: New Window (several scenes
-/// are allowed only so that closing the window does not quit), Duplicate and
-/// the like, which are for documents, and the system's Find, which would
-/// answer ⌘F before ours.
+/// Sees to what SwiftUI's own commands cannot: a File menu without New
+/// Window (several scenes are allowed only so that closing the window does
+/// not quit) and what is for documents, and no Find of the system's, which
+/// would answer ⌘F before ours.
 private final class MenuDelegate: UIResponder, UIApplicationDelegate {
     /// One window has no use for window tabs, whose items AppKit adds to
     /// the View menu. Catalyst has no switch of its own for them.
@@ -177,13 +185,16 @@ private final class MenuDelegate: UIResponder, UIApplicationDelegate {
 
     override func buildMenu(with builder: any UIMenuBuilder) {
         super.buildMenu(with: builder)
-        [.newItem, .document, .find].forEach(builder.remove(menu:))
+        builder.remove(menu: .find)
+        FileMenu.fill(builder)
     }
 }
 
 /// The tabs, picked in the sidebar. Reader is not a tab: it is opened from a
 /// book, which is where reading starts.
 struct RootView: View {
+    let isNewHere: Bool
+
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(Follows.self) private var follows
     @Environment(ProfileBackup.self) private var backup
@@ -268,7 +279,7 @@ struct RootView: View {
     /// Once, on a Mac with nothing on it yet. Someone who already has books
     /// or a source has met the app before.
     private var showsOnboarding: Bool {
-        onboardingAsked || (!onboarded && Gutenberg.isUntouched(sources: libraryStore.sources, works: libraryStore.works))
+        onboardingAsked || (!onboarded && isNewHere)
     }
 
     private var onboarding: some View {
@@ -330,7 +341,8 @@ struct RootView: View {
             }
             // The server's setup page has a link holding one of these, which
             // connects this Mac without typing an address and a password.
-            .onOpenURL { url in readPairing(url) }
+            // A file is a book, which `addsBooks` opens.
+            .onOpenURL { url in if !url.isFileURL { readPairing(url) } }
             // Books downloaded before the server stamped them, or added
             // through a path that skipped the read, get their edition filled
             // in here rather than staying unlabelled until something opens
@@ -384,6 +396,7 @@ struct RootView: View {
                     libraryStore.flushPosition()
                     libraryStore.finishWriting()
                     Task { await places.send() }
+                    Task { await backup.sendLibrary() }
                 }
             }
             // A banner, not an alert. A link can arrive while the reader is

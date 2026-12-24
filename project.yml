@@ -26,8 +26,8 @@ configFiles:
 
 settings:
   base:
-    MARKETING_VERSION: "1.0.1"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "1.1"
+    CURRENT_PROJECT_VERSION: "3"
     # Language mode 5: Readium 3 is written for it.
     SWIFT_VERSION: "5.0"
     DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
@@ -48,7 +48,7 @@ targets:
     # Mac Catalyst is an iOS target whose only destination is the Mac.
     platform: iOS
     supportedDestinations: [macCatalyst]
-    sources: [Shelf]
+    sources: [Shelf, DockTile/DockIconMessage.swift]
     dependencies:
       - package: Readium
         product: ReadiumShared
@@ -56,6 +56,13 @@ targets:
         product: ReadiumStreamer
       - package: Readium
         product: ReadiumNavigator
+      # Draws the chosen icon in the Dock while Shelf is not running.
+      - target: DockTile
+        embed: true
+        link: false
+        codeSign: true
+        copy:
+          destination: plugins
     settings:
       base:
         PRODUCT_NAME: Shelf
@@ -77,6 +84,7 @@ targets:
         # Blank in a build signed without iCloud. See CloudProfile.
         ShelfCloudContainer: $(SHELF_CLOUD_CONTAINER)
         ITSAppUsesNonExemptEncryption: false
+        NSDockTilePlugIn: DockTile.plugin
         NSAppTransportSecurity:
           # http:// only for localhost, *.local and private addresses.
           NSAllowsLocalNetworking: true
@@ -90,6 +98,30 @@ targets:
         NSSupportsSuddenTermination: false
         NSSupportsAutomaticTermination: false
         NSLocalNetworkUsageDescription: Shelf connects to the book server on your home network.
+        # Opened from Finder or dropped on the Dock icon. Alternate: Shelf
+        # offers to open these and does not ask to be the default. CBZ is
+        # there by extension too, for when another app has named the type.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: EPUB book
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.idpf.epub-container]
+          - CFBundleTypeName: Comic book archive
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [dev.shelf.reader.cbz]
+          - CFBundleTypeName: Comic book archive
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            CFBundleTypeExtensions: [cbz]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: dev.shelf.reader.cbz
+            UTTypeDescription: Comic book archive
+            UTTypeConformsTo: [public.zip-archive]
+            UTTypeTagSpecification:
+              public.filename-extension: [cbz]
+        # Read where it is, and copied into the library.
+        LSSupportsOpeningDocumentsInPlace: true
         CFBundleURLTypes:
           - CFBundleURLName: dev.shelf.reader.source
             CFBundleURLSchemes: [shelf]
@@ -106,6 +138,24 @@ targets:
           - CourierPrime-Bold.ttf
           - CourierPrime-Italic.ttf
           - CourierPrime-BoldItalic.ttf
+
+  # The Dock loads this, not Shelf, so it is a plain Mac bundle.
+  DockTile:
+    type: bundle
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources: [DockTile]
+    settings:
+      base:
+        WRAPPER_EXTENSION: plugin
+        PRODUCT_BUNDLE_IDENTIFIER: $(SHELF_BUNDLE_ID).docktile
+        DEVELOPMENT_TEAM: $(SHELF_DEVELOPMENT_TEAM)
+        # The profile is for the app and its iCloud. This has neither.
+        PROVISIONING_PROFILE_SPECIFIER: ""
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSPrincipalClass: ShelfDockTile
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
 
   ShelfTests:
     type: bundle.unit-test

@@ -233,7 +233,7 @@ final class Follows {
     /// One read of the catalog: shelves whatever it lists for the series
     /// that is not on the shelf yet. No waiting.
     @discardableResult
-    private func shelfPass(series title: String, source: CatalogSource, ref: String? = nil) async throws -> (listed: Int, added: Int) {
+    private func shelfPass(series title: String, source: CatalogSource, ref: String? = nil, whileHeld: Bool = false) async throws -> (listed: Int, added: Int) {
         guard let searchURL = try await feed(source, nil).searchURL(for: title) else {
             throw DiscoverError.noSearch
         }
@@ -251,6 +251,8 @@ final class Follows {
             next = found.nextPageURL
         }
 
+        // Removed while the catalog answered: this would put it back.
+        if whileHeld, !shelfHolds(series: title) { return (0, 0) }
         let mine = Self.entries(of: title, in: entries)
         var added = 0
         for entry in mine where !store.contains(entry) {
@@ -381,7 +383,7 @@ final class Follows {
         for (source, titles) in series {
             for title in titles.sorted() {
                 do {
-                    let pass = try await shelfPass(series: title, source: source)
+                    let pass = try await shelfPass(series: title, source: source, whileHeld: true)
                     added += pass.added
                     // Grew while nobody was looking: a follow or the
                     // nightly sync is probably still writing it.
@@ -427,7 +429,7 @@ final class Follows {
                         self.growing[key] = nil
                         continue
                     }
-                    let pass = try? await self.shelfPass(series: series.title, source: series.source)
+                    let pass = try? await self.shelfPass(series: series.title, source: series.source, whileHeld: true)
                     if let pass, pass.added > 0 {
                         self.growing[key]?.lastGrew = Date()
                     } else if Date().timeIntervalSince(series.lastGrew) > 300 { // 5 minutes

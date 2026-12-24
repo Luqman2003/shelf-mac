@@ -38,7 +38,12 @@ extension BookReader {
             )
             .cover(item: $openImage) { BookImageViewer(image: $0, publication: publication) }
         } else {
-            ProgressView().tint(chrome.accent)
+            VStack(spacing: 12) {
+                ProgressView().tint(chrome.accent)
+                if (store.work(id: work.id) ?? work).needsDownload {
+                    Text("Downloading…").textStyle(.subhead).foregroundStyle(chrome.accent)
+                }
+            }
         }
     }
 

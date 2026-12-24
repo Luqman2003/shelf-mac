@@ -36,6 +36,9 @@ final class LibraryStore {
     /// The Profile's Backlog: titles you mean to read, saved from your
     /// sources' catalogs, newest first. See `BacklogItem`.
     private(set) var backlog: [BacklogItem] = []
+    /// Books and series taken off the shelf, and when, for your other
+    /// devices. Written with the shelf itself, so the two cannot differ.
+    @ObservationIgnored private(set) var removedBooks: [String: Date] = [:]
 
     /// Where the reader is, held back from `works` while you read. See
     /// `setPosition`. Not observed: that is the point of it.
@@ -46,6 +49,8 @@ final class LibraryStore {
         var progress: Double
         var locatorJSON: String?
         var at: Date
+        /// When the place itself last changed.
+        var placeAt: Date?
     }
 
     /// Called after any rating changes, so groups and the backup hear.
@@ -57,6 +62,8 @@ final class LibraryStore {
     /// A book has a new place, for the server it came from. Called on
     /// every page.
     @ObservationIgnored var placeChanged: (([Work.ID]) -> Void)?
+    /// A book added, removed, read or marked, for the iCloud copy.
+    @ObservationIgnored var booksChanged: (() -> Void)?
     /// A server added, edited or removed, for the iCloud copy.
     @ObservationIgnored var sourcesChanged: (() -> Void)?
 
@@ -138,15 +145,31 @@ final class LibraryStore {
 
     func add(_ work: Work) {
         var work = work
-        // Under every key it has: one left waiting would go on being sent.
+        claimRatings(for: &work)
+        if work.sourceRef == nil {
+            work.sourceRef = seriesRef(for: work)
+        }
+        // Added again: later than its removal, by another device's clock too.
+        let removals = [work.syncKey, work.seriesKey.map(SyncedLibrary.removalKey(series:))].compactMap { $0.flatMap { removedBooks[$0] } }
+        if let removed = removals.max() { work.addedAt = max(work.addedAt, removed.addingTimeInterval(0.001)) }
+        works.append(work)
+        save()
+        booksChanged?()
+    }
+
+    /// The stars and words that waited for this book, under every key it
+    /// has: one left waiting would go on being sent.
+    private func claimRatings(for work: inout Work) {
         let ratings = work.backupKeys.compactMap { pendingRatings.removeValue(forKey: $0) }
         let reviews = work.backupKeys.compactMap { pendingReviews.removeValue(forKey: $0) }
         work.rating = work.rating ?? ratings.first
         work.review = work.review ?? reviews.first
-        if work.sourceRef == nil {
-            work.sourceRef = seriesRef(for: work)
-        }
-        works.append(work)
+    }
+
+    /// The file of a book that was in the library without one.
+    func setFile(_ name: String, for id: Work.ID) {
+        guard let index = works.firstIndex(where: { $0.id == id }) else { return }
+        works[index].downloadedFilename = name
         save()
     }
 
@@ -205,10 +228,12 @@ final class LibraryStore {
     /// `works` when the reader calls `flushPosition` on its way out,
     /// when nobody is scrolling. `work(id:)` sees it at once.
     func setPosition(progress: Double, locatorJSON: String?, for id: Work.ID) {
-        guard works.contains(where: { $0.id == id }) else { return }
+        guard let work = work(id: id) else { return }
         var pending = pendingPositions[id] ?? PendingPosition(progress: 0, locatorJSON: nil, at: Date())
         pending.progress = min(max(progress, 0), 1)
         pending.at = Date()
+        // A book reports its place as it opens, too.
+        if abs(pending.progress - work.progress) >= 0.0002 { pending.placeAt = Self.later(than: work.placeAt) }
         if let locatorJSON { pending.locatorJSON = locatorJSON }
         pendingPositions[id] = pending
         placeChanged?([id])
@@ -221,10 +246,29 @@ final class LibraryStore {
         }
     }
 
+    /// The place just set is one another device was at, and when.
+    func datePlace(_ date: Date, for id: Work.ID) {
+        pendingPositions[id]?.placeAt = date
+    }
+
+    /// The same place, found in the file: no reading on, so nobody is told.
+    func setLocator(_ json: String, for id: Work.ID) {
+        guard let index = works.firstIndex(where: { $0.id == id }) else { return }
+        works[index].locatorJSON = json
+        save()
+    }
+
+    /// Now, or just after `date` if this clock is behind the one it is
+    /// from: a change made after seeing another one is the newer.
+    private static func later(than date: Date?) -> Date {
+        max(Date(), (date ?? .distantPast).addingTimeInterval(0.001))
+    }
+
     private func apply(_ pending: PendingPosition, to work: inout Work) {
         work.progress = pending.progress
         work.lastOpenedAt = pending.at
         if let locatorJSON = pending.locatorJSON { work.locatorJSON = locatorJSON }
+        if let placeAt = pending.placeAt { work.placeAt = placeAt }
     }
 
     /// Finished or unread, for several books at once: a whole series
@@ -236,12 +280,14 @@ final class LibraryStore {
         for index in works.indices where wanted.contains(works[index].id) {
             works[index].progress = finished ? 1 : 0
             works[index].lastOpenedAt = now
+            works[index].placeAt = Self.later(than: works[index].placeAt)
             if !finished { works[index].locatorJSON = nil }
         }
         // A position still held back would put the old progress back.
         for id in ids { pendingPositions[id] = nil }
         save()
         placeChanged?(ids)
+        booksChanged?()
     }
 
     /// Puts any held-back reading position into `works` and writes it
@@ -257,6 +303,7 @@ final class LibraryStore {
         }
         pendingPositions = [:]
         save()
+        booksChanged?()
     }
 
     /// Fills in the source ref for books that are already downloaded.
@@ -566,7 +613,9 @@ final class LibraryStore {
     func remove(_ work: Work) {
         if let file = work.fileURL { try? FileManager.default.removeItem(at: file) }
         works.removeAll { $0.id == work.id }
+        if let key = work.syncKey { removedBooks[key] = Self.later(than: work.addedAt) }
         save()
+        booksChanged?()
     }
 
     /// Every chapter of one series, in one step.
@@ -579,10 +628,52 @@ final class LibraryStore {
     /// Keyed, not named — see `Work.seriesKey`. Removing "Black
     /// Clover" by name would take a second source's copy with it.
     func removeSeries(key: String) {
-        for work in works where work.seriesKey == key {
-            if let file = work.fileURL { try? FileManager.default.removeItem(at: file) }
-        }
+        let chapters = works.filter { $0.seriesKey == key }
+        for file in chapters.compactMap(\.fileURL) { try? FileManager.default.removeItem(at: file) }
         works.removeAll { $0.seriesKey == key }
+        if chapters.contains(where: { $0.syncKey != nil }) {
+            removedBooks[SyncedLibrary.removalKey(series: key)] = Self.later(than: chapters.map(\.addedAt).max())
+        }
+        save()
+        booksChanged?()
+    }
+
+    // MARK: Your other devices
+
+    /// The library once another device's has been merged with this one.
+    /// Returns the books whose place is now one read elsewhere.
+    ///
+    /// A book from a server this device does not have is left out: there
+    /// would be no opening it. It stays in the copy, and comes when the
+    /// server does.
+    func takeBooks(_ merged: SyncedLibrary) -> [Work] {
+        removedBooks = merged.removed
+        var works = works, moved: [Work] = [], known: Set<String> = []
+        for index in works.indices {
+            guard let key = works[index].syncKey, let book = merged.books[key] else { continue }
+            known.insert(key)
+            if works[index].take(book) { moved.append(works[index]) }
+        }
+        let gone = works.filter { work in work.syncKey.map { merged.books[$0] == nil } ?? false }
+        let ids = Set(gone.map(\.id))
+        works.removeAll { ids.contains($0.id) }
+        for (key, book) in merged.books where !known.contains(key) {
+            var work = book.makeWork()
+            guard let url = work.serverURL, source(matching: url) != nil else { continue }
+            claimRatings(for: &work)
+            works.append(work)
+        }
+        // Every write redraws the shelf, and most syncs bring nothing.
+        guard works != self.works else { return [] }
+        self.works = works
+        save()
+        for file in gone.compactMap(\.fileURL) { try? FileManager.default.removeItem(at: file) }
+        return moved
+    }
+
+    /// For another Apple account, whose library lost none of these.
+    func forgetRemovedBooks() {
+        removedBooks = [:]
         save()
     }
 
@@ -755,6 +846,7 @@ final class LibraryStore {
         var seriesReviews: [String: String]?
         var pendingReviews: [String: String]?
         var backlog: [BacklogItem]?
+        var removedBooks: [String: Date]?
     }
 
     private func load() {
@@ -796,6 +888,7 @@ final class LibraryStore {
         seriesReviews = snapshot.seriesReviews ?? [:]
         pendingReviews = snapshot.pendingReviews ?? [:]
         backlog = snapshot.backlog ?? []
+        removedBooks = snapshot.removedBooks ?? [:]
         // Pulled-apart sources keep their new ids from now on.
         if sources.map(\.id) != snapshot.sources.map(\.id) { save() }
     }
@@ -840,7 +933,8 @@ final class LibraryStore {
         let snapshot = Snapshot(
             works: works, sources: sources, accessRequests: accessRequests, collections: collections,
             seriesRatings: seriesRatings, pendingRatings: pendingRatings,
-            seriesReviews: seriesReviews, pendingReviews: pendingReviews, backlog: backlog
+            seriesReviews: seriesReviews, pendingReviews: pendingReviews, backlog: backlog,
+            removedBooks: removedBooks
         )
         let generation = writer.next()
         writer.queue.async { [writer, file] in

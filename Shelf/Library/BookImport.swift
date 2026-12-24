@@ -105,6 +105,21 @@ enum BookImport {
         return work
     }
 
+    /// The book here whose file is the same as this one, byte for byte.
+    static func copy(of picked: URL, in works: [Work]) async -> Work.ID? {
+        let files = works.compactMap { work in work.fileURL.map { (id: work.id, file: $0) } }
+        return await Task.detached {
+            let scoped = picked.startAccessingSecurityScopedResource()
+            defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
+            let picked = picked.resolvingSymlinksInPath()
+            func size(_ file: URL) -> Int? { try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize }
+            guard let wanted = size(picked) else { return nil }
+            return files.first {
+                size($0.file) == wanted && FileManager.default.contentsEqual(atPath: $0.file.path, andPath: picked.path)
+            }?.id
+        }.value
+    }
+
     /// Adds a picked file only if it is the edition with this ref, for
     /// someone sent a copy of the book their group reads. Nil when it is
     /// another one, and nothing is kept.

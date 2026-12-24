@@ -46,18 +46,18 @@ extension BookReader {
             return
         }
 
-        guard let path = work.fileURL, let fileURL = FileURL(url: path) else {
-            error = "This book isn’t downloaded."
-            return
-        }
-
         do {
+            guard let path = try await store.file(of: work.id), let fileURL = FileURL(url: path) else {
+                error = "This book isn’t downloaded."
+                return
+            }
             let opened = try await PublicationFactory.open(fileURL)
             if entry == .lastPage, let last = opened.readingOrder.last {
                 entryLocator = await opened.locate(last)
             }
             offlineRules = try await UntrustedBook.offlineRules()
             if let found = await latest.value { await go(to: found, in: opened) }
+            await findSavedPlace(in: opened)
             places.opened(work.id, at: openingPlace(in: opened))
             publication = opened
             // Asked of the file and not the library: a CBZ imported long ago
@@ -87,6 +87,16 @@ extension BookReader {
         progress = found.place.progress
         store.setPosition(progress: progress, locatorJSON: json, for: work.id)
         places.took(found, for: work.id)
+    }
+
+    /// A place that came with the library can be a page and no more, when
+    /// the other device streams the pages.
+    private func findSavedPlace(in publication: Publication) async {
+        let saved = store.work(id: work.id) ?? work
+        guard entry == .saved, savedLocator == nil, saved.isStarted,
+              let json = try? await saved.place.locator(in: publication)?.jsonString()
+        else { return }
+        store.setLocator(json, for: work.id)
     }
 
     /// Where a book with a file opens, to tell reading on from not.

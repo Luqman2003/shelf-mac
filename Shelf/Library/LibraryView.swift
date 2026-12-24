@@ -14,6 +14,7 @@ import SwiftUI
 struct LibraryView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(ClubStore.self) private var clubs
+    @Environment(ProfileBackup.self) private var backup: ProfileBackup?
     @Environment(BookAdder.self) private var adder
     @Environment(Follows.self) private var follows
 
@@ -320,6 +321,9 @@ struct LibraryView: View {
                 .onChange(of: adder.added, initial: true) { _, book in
                     if let book { show(added: book, in: page) }
                 }
+                .onChange(of: adder.toShow, initial: true) { _, book in
+                    if let book { showPage(of: book) }
+                }
                 .overlay(alignment: .top) {
                     FloatingSearch(chrome: searchChrome) {
                         withAnimation(.snappy) { page.scrollTo(Self.top, anchor: .top) }
@@ -337,9 +341,10 @@ struct LibraryView: View {
             .shelfDialog(item: $removing) { target in
                 DialogText(
                     title: "Delete \(target.name)?",
-                    message: target.isSeries
-                        ? "Every chapter you have is deleted from this Mac. You can add it again later."
-                        : "The downloaded copy is deleted from this Mac. You can add it again later."
+                    message: (target.isSeries
+                        ? "Every chapter you have is deleted from this Mac. "
+                        : "The downloaded copy is deleted from this Mac. ")
+                        + (backup?.removedElsewhere(works(in: target)) ?? "") + "You can add it again later."
                 )
                 DialogButtons(confirm: "Delete", destructive: true) { remove(target) }
             }
@@ -354,6 +359,9 @@ struct LibraryView: View {
             }
             .navigationDestination(item: $selected) { work in
                 BookPage(work: work)
+                    // A page of its own when one book follows another, as from
+                    // Finder: it keeps the chapters it has loaded.
+                    .id(work.id)
             }
             .navigationDestination(item: $series) { picked in
                 SeriesPage(key: picked.key, name: picked.name)
@@ -388,6 +396,18 @@ struct LibraryView: View {
         default: wanted = openOn
         }
         collectionID = store.collections.first { $0.id.uuidString == wanted }?.id
+    }
+
+    /// A book opened from Finder: its own page, from wherever Library was.
+    private func showPage(of book: Work.ID) {
+        adder.hasShown()
+        guard let work = store.work(id: book) else { return }
+        series = nil
+        // After that page has gone, if one was open.
+        Task {
+            await Task.yield()
+            selected = work
+        }
     }
 
     /// Clears away whatever hides the book just added, and puts the
@@ -804,6 +824,10 @@ struct LibraryView: View {
         for ref in Set(works.compactMap(\.sourceRef)) {
             clubs.shareProgress(sourceRef: ref)
         }
+    }
+
+    private func works(in target: Removal) -> [Work] {
+        target.work.map { [$0] } ?? store.works.filter { $0.seriesKey == target.seriesKey }
     }
 
     private func remove(_ target: Removal) {

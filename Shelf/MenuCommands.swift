@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // The menu bar. The menus are fixed; what each item does is up to the
 // screen in front. A screen answers the commands that apply to it:
@@ -92,12 +93,7 @@ struct ShelfCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .appInfo) { MenuItem(.about) }
         CommandGroup(replacing: .appSettings) { MenuItem(.settings) }
-        // Not in `.newItem`, which `MenuDelegate` takes out.
-        CommandGroup(replacing: .saveItem) {
-            MenuItem(.addBooks)
-            Divider()
-            MenuItem(.close)
-        }
+        // Add Books and Close are `FileMenu`'s.
         CommandGroup(replacing: .printItem) {}
         CommandGroup(after: .pasteboard) {
             Divider()
@@ -134,6 +130,65 @@ struct ShelfCommands: Commands {
             MenuItem(.markFinished)
         }
         CommandGroup(replacing: .help) { MenuItem(.help) }
+    }
+}
+
+/// Add Books and Close, in the File menu.
+///
+/// SwiftUI adds its commands while the system's Open and Close are still
+/// there, and leaves out ours for having the same shortcuts. These go in
+/// once those are gone, and again when what they say changes.
+@MainActor
+enum FileMenu {
+    private struct Line: Equatable {
+        let title: String
+        let isEnabled: Bool
+    }
+
+    private static let commands: [MenuCommand] = [.addBooks, .close]
+
+    private static var lines: [Line] {
+        commands.map { command in
+            let answer = MenuAnswers.shared.answer(to: command)
+            return Line(title: answer?.title ?? command.title, isEnabled: answer?.isEnabled == true)
+        }
+    }
+
+    static func fill(_ builder: any UIMenuBuilder) {
+        let shown = lines
+        let inputs = ["o", "w"]
+        let items = shown.indices.map { index in
+            UIKeyCommand(
+                title: shown[index].title, action: #selector(UIApplication.runFileCommand(_:)),
+                input: inputs[index], modifierFlags: .command, propertyList: index,
+                attributes: shown[index].isEnabled ? [] : .disabled
+            )
+        }
+        builder.replaceChildren(ofMenu: .file) { _ in items.map { UIMenu(options: .displayInline, children: [$0]) } }
+        guard builder.system == .main else { return }
+        watch(shown)
+    }
+
+    static func run(_ index: Int) {
+        guard commands.indices.contains(index) else { return }
+        let answer = MenuAnswers.shared.answer(to: commands[index])
+        if answer?.isEnabled == true { answer?.run() }
+    }
+
+    /// Any screen that opens changes the answers, and few change these.
+    private static func watch(_ shown: [Line]) {
+        withObservationTracking { _ = lines } onChange: {
+            Task { @MainActor in
+                if lines == shown { watch(shown) } else { UIMenuSystem.main.setNeedsRebuild() }
+            }
+        }
+    }
+}
+
+private extension UIApplication {
+    /// The application answers last, whatever has the keyboard.
+    @objc func runFileCommand(_ item: UIKeyCommand) {
+        if let index = item.propertyList as? Int { FileMenu.run(index) }
     }
 }
 

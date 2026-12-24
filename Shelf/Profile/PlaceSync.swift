@@ -127,8 +127,20 @@ final class PlaceSync {
     /// The reader has gone to `found`, and saved it as this device's place.
     func took(_ found: Found, for id: Work.ID) {
         guard let work = store.work(id: id), let book = book(of: work) else { return }
+        store.datePlace(found.readAt, for: id)
         saved.servers[book.key, default: Server()].readAt[book.id] = found.readAt
         saved.servers[book.key]?.waiting.remove(book.id)
+        save()
+    }
+
+    /// Places that came with the library from another device, which sends
+    /// them to the server itself.
+    func took(_ works: [Work]) {
+        for work in works {
+            guard let book = book(of: work), let readAt = work.placeAt else { continue }
+            saved.servers[book.key, default: Server()].readAt[book.id] = readAt
+            saved.servers[book.key]?.waiting.remove(book.id)
+        }
         save()
     }
 

@@ -693,7 +693,7 @@ private struct Seeded: RandomNumberGenerator {
 /// iCloud's one record, with CloudKit's rule that a save must be over the
 /// copy last read.
 @MainActor
-private final class MemoryCloud: ProfileCloud {
+final class MemoryCloud: ProfileCloud {
     private(set) var copy: CloudProfile.Copy?
     private(set) var saves = 0
     private(set) var looks = 0

@@ -169,7 +169,7 @@ struct BackupSection: View {
                 ActionRow(title: "Delete the copy in iCloud", chevron: false) { deletingCloud = true }
                     .confirmDialog(
                         "Delete the copy in iCloud?",
-                        message: "Your profile stays on this Mac.",
+                        message: "Your profile and library stay on this Mac.",
                         confirm: "Delete", isPresented: $deletingCloud
                     ) {
                         Task {
@@ -212,7 +212,7 @@ struct BackupSection: View {
         case .noAccount: "Sign in to iCloud in System Settings to keep a copy."
         case let .failed(why): why
         // Only iCloud keeps your photo, servers and groups; see `ProfileBackup.Snapshot`.
-        case .off, .unknown, .saved: "Keeps your \(Self.contents), photo, servers and groups the same on your iPhone and Mac."
+        case .off, .unknown, .saved: "Keeps your \(Self.contents), photo, library, servers and groups the same on your iPhone and Mac. Book files stay on each device."
         }
     }
 

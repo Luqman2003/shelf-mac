@@ -220,7 +220,7 @@ it changes. **Drop**: not on the Mac.
 | S1 | Settings list and pages | The tab, one 680 column, pages pushed | ⌘, opens it. No separate window | adapt | must |
 | S2 | Theme: Auto, Light, Dark, Dim, E-reader | Same | Auto follows the Mac | keep | must |
 | S3 | Accent, custom color | Same dots; custom opens a card, "Add a color" | The card has 12 hues in 5 shades. "Any other color" in it opens the system color panel | adapt | must |
-| S4 | App icon: colors, dark, Chill guy | Same row and page | Shown in the Dock while Shelf runs, and set again at each launch. Finder and the closed app keep the standard icon, since Catalyst has no alternate icons | adapt | must |
+| S4 | App icon: colors, dark, Chill guy | Same row and page | Shown in the Dock, by Shelf while it runs and by its Dock plug-in once it has quit. Finder keeps the standard icon, since a sandboxed app may not change its own file | adapt | must |
 | S5 | Library rows: Reading now, Layout, Columns, Sort, Titles, Progress | Same rows | Columns becomes "Cover size": Large, Medium, Small, stored in the same key as 2, 3, 4 | adapt | must |
 | S6 | Profile photo: pick, move, scale | Card | Drag to move; pinch, scroll or slider to scale | adapt | must |
 | S7 | Name | Same | | keep | must |
@@ -292,7 +292,7 @@ Settings, join requests. Each shows exactly the menu its ··· shows.
 | Other kinds of file | No drop state, no copy | must |
 | Drop while a card, dialog or book is open | Refused | must |
 | One book added | Library shows it, focused | must |
-| Double-click an EPUB or CBZ in Finder, or drop it on the Dock icon | Adds it and opens its page. Shelf offers to open these files but does not claim to be the default | later |
+| Double-click an EPUB or CBZ in Finder, or drop it on the Dock icon | Adds it and opens its page, or the page of the same file already in the library. While a book is open, its page waits until you close it. Shelf offers to open these files but does not claim to be the default | must |
 | Drag a book out | | later |
 
 The same import code serves ⌘O, the button and the drop.

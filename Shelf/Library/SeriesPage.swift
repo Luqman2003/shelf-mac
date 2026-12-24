@@ -15,6 +15,7 @@ import SwiftUI
 struct SeriesPage: View {
     @Environment(LibraryStore.self) private var store
     @Environment(ClubStore.self) private var clubs
+    @Environment(ProfileBackup.self) private var backup: ProfileBackup?
     @Environment(Follows.self) private var follows
     @Environment(\.dismiss) private var dismiss
 
@@ -232,7 +233,7 @@ struct SeriesPage: View {
         }
         .confirmDialog(
             held.count == 1 ? "Remove 1 chapter of \(name)?" : "Remove \(held.count) chapters of \(name)?",
-            message: "Downloaded files are deleted too. You can add the series again later.",
+            message: "Downloaded files are deleted too. \(backup?.removedElsewhere(held) ?? "")You can add the series again later.",
             confirm: "Remove",
             isPresented: $confirmingRemoval
         ) {

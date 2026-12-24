@@ -8,7 +8,9 @@ import UIKit
 ///
 /// Each option is a picture in Assets.xcassets, named
 /// `IconPreview-<color>-<light|dark>[-chill]`. A Mac app has no alternate
-/// icons, so the choice is drawn in the Dock for as long as Shelf runs.
+/// icons, so Shelf draws the choice in the Dock while it runs, and its
+/// Dock plug-in does while it does not (see DockTile). Finder always shows
+/// the app's own: a sandboxed app may not change its own file.
 /// Purple, light, no face is the app's own icon, so choosing it puts the
 /// default back.
 enum AppIconChoice {
@@ -96,9 +98,7 @@ enum AppIconChoice {
         Image("IconPreview-" + file(option, dark: dark, chill: chill))
     }
 
-    /// The file of the app's own icon.
-    private static let standard = "purple-light"
-    @MainActor private static var inDock = standard
+    @MainActor private static var inDock = DockIconMessage.standard
 
     /// Puts the chosen icon in the Dock, if it is not there already.
     /// Called when a choice changes, when the accent changes (Dynamic
@@ -106,9 +106,10 @@ enum AppIconChoice {
     @MainActor
     static func apply() {
         let wanted = file(option, dark: dark, chill: chill)
+        DockPlugIn.tell(wanted)
         guard inDock != wanted else { return }
         inDock = wanted
-        DockIcon.set(wanted == standard ? nil : UIImage(named: "IconPreview-" + wanted))
+        DockIcon.set(wanted == DockIconMessage.standard ? nil : UIImage(named: "IconPreview-" + wanted))
     }
 }
 
@@ -127,8 +128,7 @@ private enum DockIcon {
     /// draws what it is given as it is.
     private static func image(of tile: UIImage) -> NSObject? {
         let side: CGFloat = 512
-        // Apple's icon grid: an 824-point tile on a 1024-point canvas.
-        let frame = CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: side * 100 / 1024, dy: side * 100 / 1024)
+        let frame = DockIconMessage.tile(in: side)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let png = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).pngData { _ in
@@ -144,10 +144,30 @@ private enum DockIcon {
     }
 }
 
+/// The plug-in that keeps the icon in the Dock once Shelf has quit.
+@MainActor
+private enum DockPlugIn {
+    /// Messages between apps. Catalyst hides the class, not what it is: a
+    /// notification center like any other.
+    private static let center = (NSClassFromString("NSDistributedNotificationCenter") as? NSObject.Type)?
+        .value(forKey: "defaultCenter") as? NotificationCenter
+    private static var answering: (any NSObjectProtocol)?
+    private static var chosen = DockIconMessage.standard
+
+    static func tell(_ file: String) {
+        guard let center, let app = Bundle.main.bundleIdentifier else { return }
+        chosen = file
+        center.post(name: DockIconMessage.chosen(app), object: file)
+        guard answering == nil else { return }
+        answering = center.addObserver(forName: DockIconMessage.wanted(app), object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { center.post(name: DockIconMessage.chosen(app), object: chosen) }
+        }
+    }
+}
+
 /// An app icon drawn in the app, masked the way macOS masks it.
 struct AppIconTile: View {
-    /// The corner's radius over the tile's side.
-    static let corner: CGFloat = 0.2237
+    static let corner = DockIconMessage.corner
 
     let image: Image
     var size: CGFloat
@@ -177,7 +197,7 @@ struct AppIconPage: View {
 
     var body: some View {
         ShelfPage(title: "App icon", spacing: 28) {
-            Text("Pick how Shelf looks in the Dock while it’s open.")
+            Text("Pick how Shelf looks in the Dock.")
                 .textStyle(.callout)
                 .foregroundStyle(Token.textMuted)
                 .fixedSize(horizontal: false, vertical: true)

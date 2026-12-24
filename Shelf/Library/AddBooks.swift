@@ -2,7 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // Adding books from files. The Add books buttons, ⌘O and a drop on Library
-// or Discover all end in `BookAdder.add`.
+// or Discover all end in `BookAdder.add`. A book opened from Finder or the
+// Dock comes in through `BookAdder.open`.
 
 extension View {
     /// Gives the app its `BookAdder`, with the file picker and the message
@@ -26,6 +27,13 @@ final class BookAdder {
     /// The last book added, when it was the only one. Library takes it,
     /// shows it and clears it.
     var added: Work.ID?
+    /// The book last opened from Finder. Library shows its page and clears
+    /// it, but only once an open book has been closed: a file must not take
+    /// away the page you are reading, or a comment half written on it.
+    private var opened: Work.ID?
+    var toShow: Work.ID? { ReaderPresence.shared.isOpen ? nil : opened }
+    @ObservationIgnored private var toOpen: [URL] = []
+    @ObservationIgnored private var opening: Task<Void, Never>?
     /// What could not be added, and why.
     fileprivate(set) var failure: String?
 
@@ -48,6 +56,42 @@ final class BookAdder {
         if !failures.isEmpty { failure = failures.joined(separator: "\n") }
     }
 
+    /// A file opened with Shelf. Several opened together arrive one by one,
+    /// so they are gathered first.
+    @discardableResult
+    func open(_ file: URL, in store: LibraryStore) -> Task<Void, Never> {
+        toOpen.append(file)
+        if let opening { return opening }
+        let task = Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            while !toOpen.isEmpty {
+                let files = toOpen
+                toOpen = []
+                await open(files, in: store)
+            }
+            opening = nil
+        }
+        opening = task
+        return task
+    }
+
+    /// Adds what is new. A book already here, opened from Finder again, is
+    /// the same book and not a second copy.
+    private func open(_ files: [URL], in store: LibraryStore) async {
+        var found: [Work.ID] = []
+        var new: [URL] = []
+        for file in files {
+            if let known = await BookImport.copy(of: file, in: store.works) { found.append(known) } else { new.append(file) }
+        }
+        await add(new, to: store)
+        if let added { found.append(added) }
+        guard files.count == 1, let book = found.first else { return }
+        added = nil
+        opened = book
+    }
+
+    func hasShown() { opened = nil }
+
     fileprivate static func message(for name: String, _ error: any Error) -> String {
         // Ours names the file already.
         if error is BookImport.Failure { return error.localizedDescription }
@@ -67,6 +111,10 @@ private struct AddsBooks: ViewModifier {
             .onChange(of: adder.added) { _, book in
                 if book != nil { selection = .library }
             }
+            .onChange(of: adder.toShow, initial: true) { _, book in
+                if book != nil { selection = .library }
+            }
+            .onOpenURL { url in if url.isFileURL { adder.open(url, in: store) } }
             .fileImporter(
                 isPresented: $adder.isChoosing,
                 allowedContentTypes: BookImport.readableTypes,

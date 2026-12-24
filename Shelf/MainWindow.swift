@@ -99,7 +99,10 @@ enum MainWindow {
     /// Closes the window, which leaves Shelf running in the Dock.
     @MainActor
     static func close() {
-        UIApplication.shared.sendAction(#selector(UIResponder.performClose(_:)), to: nil, from: nil, for: nil)
+        // `performClose` reaches no window from here.
+        for scene in UIApplication.shared.connectedScenes where scene is UIWindowScene {
+            UIApplication.shared.requestSceneSessionDestruction(scene.session, options: nil)
+        }
     }
 }
 

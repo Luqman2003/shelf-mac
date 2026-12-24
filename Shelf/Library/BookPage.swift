@@ -11,6 +11,7 @@ import SwiftUI
 struct BookPage: View {
     @Environment(LibraryStore.self) private var store
     @Environment(ClubStore.self) private var clubs
+    @Environment(ProfileBackup.self) private var backup: ProfileBackup?
     @Environment(\.dismiss) private var dismiss
 
     /// The shelf's book this page was opened on.
@@ -116,9 +117,8 @@ struct BookPage: View {
         }
         .confirmDialog(
             "Remove \(title)?",
-            message: work?.isDownloaded == true
-                ? "The file is deleted from this Mac. You can add it again later."
-                : "You can add it again later.",
+            message: (work?.isDownloaded == true ? "The file is deleted from this Mac. " : "")
+                + (backup?.removedElsewhere(work.map { [$0] } ?? []) ?? "") + "You can add it again later.",
             confirm: "Remove",
             isPresented: $confirmingRemove
         ) {
@@ -303,7 +303,7 @@ struct BookPage: View {
     /// "✓ On your shelf · in Literature".
     private func shelfNote(for work: Work) -> String {
         let names = store.collections.filter { $0.items.contains("book-\(work.id)") }.map(\.name)
-        return "✓ In your library" + (names.isEmpty ? "" : " · in " + names.joined(separator: ", "))
+        return "✓ In your library" + (work.needsDownload ? " · downloads when you open it" : "") + (names.isEmpty ? "" : " · in " + names.joined(separator: ", "))
     }
 
     /// Whether the catalog gives anything to add: a file, or pages.

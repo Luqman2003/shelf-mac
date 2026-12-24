@@ -13,8 +13,8 @@ protocol ProfileCloud {
     func delete() async throws
 }
 
-/// The profile's copy in the reader's own iCloud: one record in the
-/// private database, which only their Apple account can open.
+/// The profile's copy in the reader's own iCloud, or the library's: one
+/// record in the private database, which only their Apple account can open.
 ///
 /// CloudKit rather than iCloud's key-value store, which is simpler but
 /// never says whether a copy was made. A backup that cannot tell you it
@@ -36,7 +36,7 @@ struct CloudProfile: ProfileCloud {
 
         var errorDescription: String? {
             switch self {
-            case .tooBig: "Your profile is too big for iCloud. Save a backup file instead."
+            case .tooBig: "There is too much here for iCloud to keep."
             case .changedMeanwhile: "Another device was saving at the same time. Try again."
             case .unreadable: "Shelf can’t read the copy in iCloud. Update Shelf, or turn this off and delete the copy."
             }
@@ -45,15 +45,19 @@ struct CloudProfile: ProfileCloud {
 
     /// Nil in a build signed without iCloud, whose Info.plist names no
     /// container. Asking CloudKit for one there ends the app.
-    static var available: CloudProfile? {
+    static var available: CloudProfile? { named("profile") }
+    /// The library's copy, kept apart; see `LibrarySync`.
+    static var library: CloudProfile? { named("library") }
+
+    private static func named(_ name: String) -> CloudProfile? {
         guard let container = Bundle.main.object(forInfoDictionaryKey: "ShelfCloudContainer") as? String,
               !container.isEmpty
         else { return nil }
-        return CloudProfile(container: CKContainer(identifier: container))
+        return CloudProfile(container: CKContainer(identifier: container), recordID: CKRecord.ID(recordName: name))
     }
 
     private let container: CKContainer
-    private static let recordID = CKRecord.ID(recordName: "profile")
+    private let recordID: CKRecord.ID
     /// CloudKit takes a megabyte per record, its own bookkeeping included.
     private static let limit = 900_000
 
@@ -64,7 +68,7 @@ struct CloudProfile: ProfileCloud {
 
     func fetch() async throws -> Copy? {
         do {
-            return try copy(of: await container.privateCloudDatabase.record(for: Self.recordID))
+            return try copy(of: await container.privateCloudDatabase.record(for: recordID))
         } catch let error as CKError where error.code == .unknownItem {
             return nil
         }
@@ -73,13 +77,13 @@ struct CloudProfile: ProfileCloud {
     func save(_ data: Data, over previous: Copy?) async throws -> Copy {
         let packed = try (data as NSData).compressed(using: .zlib) as Data
         guard packed.count < Self.limit else { throw Problem.tooBig }
-        let record = previous?.record ?? CKRecord(recordType: "Profile", recordID: Self.recordID)
+        let record = previous?.record ?? CKRecord(recordType: "Profile", recordID: recordID)
         // Encrypted: whom you blocked and what you wrote is in here.
         record.encryptedValues["body"] = packed
         do {
             let saved = try await container.privateCloudDatabase.modifyRecords(
                 saving: [record], deleting: [], savePolicy: .ifServerRecordUnchanged
-            ).saveResults[Self.recordID]?.get()
+            ).saveResults[recordID]?.get()
             guard let saved else { throw CKError(.internalError) }
             return Copy(data: data, savedAt: saved.modificationDate ?? .now, tag: saved.recordChangeTag, record: saved)
         } catch let error as CKError where error.code == .serverRecordChanged {
@@ -89,7 +93,7 @@ struct CloudProfile: ProfileCloud {
 
     func delete() async throws {
         do {
-            _ = try await container.privateCloudDatabase.deleteRecord(withID: Self.recordID)
+            _ = try await container.privateCloudDatabase.deleteRecord(withID: recordID)
         } catch let error as CKError where error.code == .unknownItem {}
     }
 

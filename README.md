@@ -4,7 +4,8 @@ A reading app for a library you keep yourself. It opens EPUB books and CBZ
 comics from your own server or your Mac, and starts with the free classics of
 Project Gutenberg. It goes with
 [Shelf for iPhone](https://apps.apple.com/app/id6846961731): sign in to both
-with the same Apple account and your servers, profile and groups follow you.
+with the same Apple account and your library, servers, profile and groups
+follow you.
 
 ![Shelf for Mac, showing the Discover page](docs/screenshot.png)
 

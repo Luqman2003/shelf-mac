@@ -136,6 +136,9 @@ struct Work: Identifiable, Codable, Hashable {
     var locatorJSON: String?
     var addedAt: Date
     var lastOpenedAt: Date?
+    /// When you last read on or marked it, which opening it is not. Between
+    /// two devices the later place wins; see `LibrarySync`.
+    var placeAt: Date?
 
     init(
         id: UUID = UUID(),
@@ -201,7 +204,9 @@ struct Work: Identifiable, Codable, Hashable {
     }
     var isStreamed: Bool { streamTemplate != nil && downloadedFilename == nil }
     /// Whether there is anything to open at all.
-    var isReadable: Bool { isDownloaded || streamTemplate != nil }
+    var isReadable: Bool { isDownloaded || streamTemplate != nil || acquisitionURL != nil }
+    /// In the library by way of another device: the file is still to come.
+    var needsDownload: Bool { !isDownloaded && streamTemplate == nil && acquisitionURL != nil }
 
     /// Where the file lives on disk, if it has been downloaded.
     var fileURL: URL? {
