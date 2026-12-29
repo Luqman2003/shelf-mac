@@ -84,6 +84,7 @@ enum BookImport {
                 downloadedFilename: destination.lastPathComponent
             )
             work.sourceRef = await SourceRef.of(work, at: destination)
+            work.fileID = await fingerprint(of: destination, ref: work.sourceRef)
             return work
         }
 
@@ -102,6 +103,7 @@ enum BookImport {
         // a file from the Mac has no catalog to ask for one.
         work.customCover = await savedCover(of: publication)
         work.sourceRef = await SourceRef.of(work, at: destination)
+        work.fileID = await fingerprint(of: destination, ref: work.sourceRef)
         return work
     }
 
@@ -118,6 +120,12 @@ enum BookImport {
                 size($0.file) == wanted && FileManager.default.contentsEqual(atPath: $0.file.path, andPath: picked.path)
             }?.id
         }.value
+    }
+
+    /// The ref already is one when nobody stamped the file.
+    private static func fingerprint(of file: URL, ref: String?) async -> String? {
+        if let ref, SourceRef.isFingerprint(ref) { return ref }
+        return await SourceRef.fingerprint(of: file)
     }
 
     /// Adds a picked file only if it is the edition with this ref, for

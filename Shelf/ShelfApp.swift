@@ -351,6 +351,7 @@ struct RootView: View {
             // in here rather than staying unlabelled until something opens
             // them.
             .task { await libraryStore.backfillSourceRefs() }
+            .task { await libraryStore.identifyFiles() }
             // Chapters the server wrote while nobody was watching — the rest
             // of a long follow, or the nightly sync — onto the shelf.
             .task { await follows.refreshShelf() }

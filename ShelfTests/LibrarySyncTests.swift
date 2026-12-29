@@ -33,20 +33,112 @@ struct LibrarySyncTests {
         #expect(phone.library.works.count == 1)
     }
 
-    /// Each device keeps its own copy and its own place in it.
-    @Test func theSameFileAddedOnBothIsLeftAlone() async throws {
-        for (device, progress) in [(phone, 0.6), (mac, 0.2)] {
-            var mine = Work(title: "Mine", downloadedFilename: "mine.epub")
-            mine.sourceRef = "file:0123456789ab"
-            device.library.add(mine)
-            read(device, to: progress)
-        }
+    /// Added on each by hand: the place goes between them, the book does not.
+    @Test func theSameFileOnBothOpensAtThePlaceReadLast() async throws {
+        phone.library.add(own("Mine"))
+        read(phone, to: 0.6)
         await settle(phone, mac)
-        #expect(phone.library.works.map(\.progress) == [0.6] && mac.library.works.map(\.progress) == [0.2])
+        #expect(mac.library.works.isEmpty)
 
+        // Added after the other device read it.
+        mac.library.add(own("Mine"))
+        await settle(mac)
+        #expect(mac.library.works.map(\.progress) == [0.6])
+
+        read(mac, to: 0.2)
+        await settle(mac, phone)
+        #expect(phone.library.works.map(\.progress) == [0.2])
+
+        phone.library.setFinished(false, for: [phone.library.works[0].id])
+        await settle(phone, mac)
+        #expect(mac.library.works[0].progress == 0 && !mac.library.works[0].isStarted)
+        let saves = cloud.saves
+        await settle(mac, phone)
+        #expect(cloud.saves == saves, "They go on correcting each other")
+    }
+
+    @Test func removingYourFileLeavesTheOthers() async {
+        for device in [phone, mac] { device.library.add(own("Mine")) }
+        read(phone, to: 0.6)
+        await settle(phone, mac)
         phone.library.remove(phone.library.works[0])
         await settle(phone, mac)
-        #expect(titles(mac) == ["Mine"])
+        #expect(titles(mac) == ["Mine"] && mac.library.works[0].progress == 0.6)
+        #expect(phone.library.works.isEmpty)
+
+        // Added again, it opens where it was left.
+        phone.library.add(own("Mine"))
+        #expect(phone.library.works.map(\.progress) == [0.6])
+    }
+
+    /// Opened at once, with iCloud not asked yet or out of reach.
+    @Test func aFileOpensWhereItWasLeftElsewhereFromTheStart() async {
+        phone.library.add(own("Mine"))
+        read(phone, to: 0.6)
+        await settle(phone, mac)
+        mac.relaunch()
+        mac.isReading = true
+        mac.library.add(own("Mine"))
+        #expect(mac.library.works.map(\.progress) == [0.6])
+
+        // Not on another Apple account.
+        cloud.switchAccount(to: "theirs")
+        await settle(mac)
+        mac.library.remove(mac.library.works[0])
+        mac.library.add(own("Mine"))
+        #expect(mac.library.works.map(\.progress) == [0])
+    }
+
+    @Test func anotherFileIsAnotherBook() async {
+        phone.library.add(own("Mine"))
+        mac.library.add(own("Mine", file: "file:other"))
+        read(phone, to: 0.6)
+        await settle(phone, mac)
+        #expect(mac.library.works[0].progress == 0)
+    }
+
+    /// Only its fingerprint and the place: not what it is called.
+    @Test func aFilesNameStaysHere() async throws {
+        phone.library.add(own("Secret Diary"))
+        read(phone, to: 0.6)
+        await settle(phone)
+        let copy = try #require(try await cloud.fetch()?.data)
+        let json = String(decoding: copy, as: UTF8.self)
+        #expect(json.contains("file:mine") && !json.contains("Secret"))
+    }
+
+    /// 2.2.0 and Mac 1.2 write the library without what they do not know.
+    @Test func anOlderVersionOnAThirdDeviceLosesNothingForGood() async throws {
+        for device in [phone, mac] { device.library.add(own("Mine")) }
+        read(phone, to: 0.6)
+        await settle(phone, mac)
+        let last = try #require(try await cloud.fetch())
+        var library = try #require(try JSONSerialization.jsonObject(with: last.data) as? [String: Any])
+        #expect(library.removeValue(forKey: "places") != nil)
+        _ = try await cloud.save(JSONSerialization.data(withJSONObject: library), over: last)
+
+        await settle(mac)
+        phone.loseFiles()
+        phone.library.add(own("Mine"))
+        await settle(phone)
+        #expect(phone.library.works.map(\.progress) == [0.6])
+    }
+
+    /// Files from before they were told apart are read once, at launch.
+    @Test func filesAlreadyInTheLibraryAreIdentified() async throws {
+        let bytes = Data(UUID().uuidString.utf8)
+        for device in [phone, mac] {
+            let name = "\(UUID().uuidString).cbz"
+            try bytes.write(to: Paths.books.appendingPathComponent(name))
+            device.library.add(Work(kind: .comic, title: "Mine", downloadedFilename: name))
+            await device.library.identifyFiles()
+        }
+        defer { for device in [phone, mac] { device.library.remove(device.library.works[0]) } }
+        read(mac, to: 0.4)
+        mac.relaunch()
+        await settle(mac, phone)
+        #expect(phone.library.works.map(\.progress) == [0.4])
+        #expect(phone.library.works[0].fileID == mac.library.works[0].fileID)
     }
 
     @Test func removingSaysWhetherItLeavesYourOtherDevices() {
@@ -264,6 +356,13 @@ struct LibrarySyncTests {
 
     private func novel(_ title: String, host: String = "home.test") -> Work {
         Work(title: title, acquisitionURL: URL(string: "https://\(host)/files/\(title).epub"), entryID: "id-\(title)")
+    }
+
+    /// A file added by hand.
+    private func own(_ title: String, file: String = "file:mine") -> Work {
+        var work = Work(title: title, downloadedFilename: "\(title).epub")
+        work.fileID = file
+        return work
     }
 
     private func chapter(_ number: Int) -> Work {

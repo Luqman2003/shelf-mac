@@ -1,7 +1,8 @@
 import Foundation
 
 // The library as your devices share it: which books are in it and how far
-// you are in each, never the files.
+// you are in each, never the files. Of a file you added yourself it has only
+// the place, for a device that was given the same file.
 //
 // It has an iCloud record of its own, beside the profile's. A version up to
 // 2.1.2 writes the profile's again without what it does not know, and would
@@ -14,6 +15,40 @@ import Foundation
 // - A series is removed as a whole, chapters another device has found since
 //   included. Added again afterwards, it stays.
 // - Of two places in a book, the one read last wins.
+
+/// How far you are in a book, and when you were.
+struct SyncedPlace: Codable, Equatable {
+    /// Nil for a book not begun.
+    var place: ReadingPlace?
+    /// When that was where you were, also for one marked unread since.
+    var placeAt: Date?
+    var lastOpenedAt: Date?
+
+    init(place: ReadingPlace?, placeAt: Date?, lastOpenedAt: Date?) {
+        self.place = place
+        self.placeAt = placeAt
+        self.lastOpenedAt = lastOpenedAt
+    }
+
+    init(_ work: Work) {
+        place = work.isStarted ? work.place.forServer : nil
+        // Streamed pages leave behind the locator of a file once here.
+        if work.isStreamed { place?.locator = nil }
+        // Before places were dated, opening a book was all there was.
+        placeAt = work.placeAt ?? (work.isStarted ? work.lastOpenedAt ?? work.addedAt : nil)
+        lastOpenedAt = work.lastOpenedAt
+    }
+
+    /// This device's word on it and the copy's, as one.
+    func merged(with other: Self) -> Self {
+        // The same moment is the same place, which a file and streamed
+        // pages word differently. The copy's words stay, or two devices
+        // would go on correcting each other.
+        var both = other.placeAt ?? .distantPast >= placeAt ?? .distantPast ? other : self
+        both.lastOpenedAt = [lastOpenedAt, other.lastOpenedAt].compactMap(\.self).max()
+        return both
+    }
+}
 
 /// One book, for another device to have it too.
 struct SyncedBook: Codable, Equatable {
@@ -31,11 +66,15 @@ struct SyncedBook: Codable, Equatable {
     var seriesTitle: String?
     var seriesOrder: Double?
     var addedAt: Date
+    // A `SyncedPlace`, written out as 2.2.0 reads it.
     var lastOpenedAt: Date?
-    /// Nil for a book not begun.
     var place: ReadingPlace?
-    /// When that was where you were, also for one marked unread since.
     var placeAt: Date?
+
+    var reading: SyncedPlace {
+        get { SyncedPlace(place: place, placeAt: placeAt, lastOpenedAt: lastOpenedAt) }
+        set { (place, placeAt, lastOpenedAt) = (newValue.place, newValue.placeAt, newValue.lastOpenedAt) }
+    }
 
     init(_ work: Work) {
         kind = work.kind
@@ -53,12 +92,7 @@ struct SyncedBook: Codable, Equatable {
         seriesTitle = work.seriesTitle
         seriesOrder = work.seriesOrder
         addedAt = work.addedAt
-        lastOpenedAt = work.lastOpenedAt
-        place = work.isStarted ? work.place.forServer : nil
-        // Streamed pages leave behind the locator of a file once here.
-        if work.isStreamed { place?.locator = nil }
-        // Before places were dated, opening a book was all there was.
-        placeAt = work.placeAt ?? (work.isStarted ? work.lastOpenedAt ?? work.addedAt : nil)
+        reading = SyncedPlace(work)
     }
 
     func makeWork() -> Work {
@@ -69,7 +103,7 @@ struct SyncedBook: Codable, Equatable {
             seriesTitle: seriesTitle, seriesOrder: seriesOrder, addedAt: addedAt
         )
         work.sourceRef = sourceRef
-        work.take(self)
+        work.take(reading)
         return work
     }
 
@@ -82,14 +116,7 @@ struct SyncedBook: Codable, Equatable {
         var both = self
         both.sourceRef = sourceRef ?? other.sourceRef
         both.addedAt = min(addedAt, other.addedAt)
-        both.lastOpenedAt = [lastOpenedAt, other.lastOpenedAt].compactMap(\.self).max()
-        // The same moment is the same place, which a file and streamed
-        // pages word differently. The copy's words stay, or two devices
-        // would go on correcting each other.
-        if other.placeAt ?? .distantPast >= placeAt ?? .distantPast {
-            both.place = other.place
-            both.placeAt = other.placeAt
-        }
+        both.reading = reading.merged(with: other.reading)
         return both
     }
 }
@@ -100,6 +127,10 @@ struct SyncedLibrary: Codable, Equatable {
     var books: [String: SyncedBook] = [:]
     /// What was removed, by `Work.syncKey` or `removalKey(series:)`, and when.
     var removed: [String: Date] = [:]
+    /// Your place in files you added yourself, by `Work.fileID`. One stays
+    /// when its file is removed: another device may still have that. Nil
+    /// rather than empty, as in a copy an older version wrote.
+    var places: [String: SyncedPlace]?
 
     static func removalKey(series key: String) -> String { "series:\(key)" }
 
@@ -107,7 +138,8 @@ struct SyncedLibrary: Codable, Equatable {
         let removed = removed.merging(other.removed) { max($0, $1) }
         return Self(
             books: books(without: removed).merging(other.books(without: removed)) { $0.merged(with: $1) },
-            removed: removed
+            removed: removed,
+            places: places.map { $0.merging(other.places ?? [:]) { $0.merged(with: $1) } } ?? other.places
         )
     }
 
@@ -132,7 +164,7 @@ struct SyncedLibrary: Codable, Equatable {
 
 extension Work {
     /// What your devices know this book by. Nil for a file added by hand,
-    /// which no other device has a way to get.
+    /// which no other device has a way to get: see `fileID`.
     var syncKey: String? {
         guard let url = serverURL else { return nil }
         if let entryID, !entryID.isEmpty { return "entry:\(entryID)" }
@@ -142,12 +174,11 @@ extension Work {
     /// Takes a place read elsewhere, if it was read after this one.
     /// Returns whether it did.
     @discardableResult
-    mutating func take(_ book: SyncedBook) -> Bool {
-        if sourceRef == nil { sourceRef = book.sourceRef }
-        if let opened = book.lastOpenedAt { lastOpenedAt = max(lastOpenedAt ?? .distantPast, opened) }
-        guard let readAt = book.placeAt, readAt > SyncedBook(self).placeAt ?? .distantPast else { return false }
+    mutating func take(_ reading: SyncedPlace) -> Bool {
+        if let opened = reading.lastOpenedAt { lastOpenedAt = max(lastOpenedAt ?? .distantPast, opened) }
+        guard let readAt = reading.placeAt, readAt > SyncedPlace(self).placeAt ?? .distantPast else { return false }
         placeAt = readAt
-        guard let place = book.place else {
+        guard let place = reading.place else {
             progress = 0
             locatorJSON = nil
             return true
@@ -165,13 +196,17 @@ extension Work {
 extension LibraryStore {
     /// What this device would tell the others.
     var synced: SyncedLibrary {
-        var books: [String: SyncedBook] = [:]
+        var books: [String: SyncedBook] = [:], places = knownPlaces
         for work in works {
-            guard let key = work.syncKey else { continue }
+            guard let key = work.syncKey else {
+                let place = SyncedPlace(work)
+                if let file = work.fileID, place.placeAt != nil { places[file] = places[file]?.merged(with: place) ?? place }
+                continue
+            }
             let book = SyncedBook(work)
             books[key] = books[key]?.merged(with: book) ?? book
         }
-        return SyncedLibrary(books: books, removed: removedBooks)
+        return SyncedLibrary(books: books, removed: removedBooks, places: places.isEmpty ? nil : places)
     }
 
     /// Where a book's file is, once it is here. One that came from another

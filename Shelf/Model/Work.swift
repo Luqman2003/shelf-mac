@@ -139,6 +139,9 @@ struct Work: Identifiable, Codable, Hashable {
     /// When you last read on or marked it, which opening it is not. Between
     /// two devices the later place wins; see `LibrarySync`.
     var placeAt: Date?
+    /// The fingerprint of a file you added yourself, which is how your other
+    /// devices know they have the same one. Nil for a server's book.
+    var fileID: String?
 
     init(
         id: UUID = UUID(),

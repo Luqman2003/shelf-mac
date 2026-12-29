@@ -483,7 +483,7 @@ extension ProfileBackup {
         guard account != last else { return }
         if last != nil {
             history.forgetDates()
-            store.forgetRemovedBooks()
+            store.forgetOtherDevices()
             defaults.removeObject(forKey: Self.cloudTagKey)
         }
         defaults.set(account, forKey: Self.cloudAccountKey)

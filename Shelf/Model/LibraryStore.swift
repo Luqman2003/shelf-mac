@@ -39,6 +39,10 @@ final class LibraryStore {
     /// Books and series taken off the shelf, and when, for your other
     /// devices. Written with the shelf itself, so the two cannot differ.
     @ObservationIgnored private(set) var removedBooks: [String: Date] = [:]
+    /// Your place in files you added yourself, on any device, by
+    /// `Work.fileID`. Kept so that one added here opens where you left it
+    /// elsewhere, with no wait for iCloud.
+    @ObservationIgnored private(set) var knownPlaces: [String: SyncedPlace] = [:]
 
     /// Where the reader is, held back from `works` while you read. See
     /// `setPosition`. Not observed: that is the point of it.
@@ -146,6 +150,7 @@ final class LibraryStore {
     func add(_ work: Work) {
         var work = work
         claimRatings(for: &work)
+        if let place = work.fileID.flatMap({ knownPlaces[$0] }) { work.take(place) }
         if work.sourceRef == nil {
             work.sourceRef = seriesRef(for: work)
         }
@@ -338,6 +343,20 @@ final class LibraryStore {
                 setSourceRef(ref, for: work.id)
             }
         }
+    }
+
+    /// Finds the fingerprint of each file you added before they were kept,
+    /// for your other devices to know it by.
+    func identifyFiles() async {
+        var found: [Work.ID: String] = [:]
+        for work in works where work.fileID == nil && work.serverURL == nil {
+            guard let file = work.fileURL else { continue }
+            found[work.id] = await SourceRef.fingerprint(of: file)
+        }
+        guard !found.isEmpty else { return }
+        for index in works.indices { works[index].fileID = works[index].fileID ?? found[works[index].id] }
+        save()
+        booksChanged?()
     }
 
     /// Records the source a downloaded copy came from.
@@ -647,15 +666,22 @@ final class LibraryStore {
     /// would be no opening it. It stays in the copy, and comes when the
     /// server does.
     func takeBooks(_ merged: SyncedLibrary) -> [Work] {
+        let isNews = merged.places ?? [:] != knownPlaces
         removedBooks = merged.removed
+        knownPlaces = merged.places ?? [:]
         var works = works, moved: [Work] = [], known: Set<String> = []
         for index in works.indices {
-            guard let key = works[index].syncKey, let book = merged.books[key] else { continue }
+            guard let key = works[index].syncKey else {
+                if let place = works[index].fileID.flatMap({ merged.places?[$0] }), works[index].take(place) { moved.append(works[index]) }
+                continue
+            }
+            guard let book = merged.books[key] else { continue }
             known.insert(key)
             // Added again elsewhere after a removal: with its old date here, the
             // removal would go on taking the chapters found on this device.
             works[index].addedAt = book.addedAt
-            if works[index].take(book) { moved.append(works[index]) }
+            if works[index].sourceRef == nil { works[index].sourceRef = book.sourceRef }
+            if works[index].take(book.reading) { moved.append(works[index]) }
         }
         let gone = works.filter { work in work.syncKey.map { merged.books[$0] == nil } ?? false }
         let ids = Set(gone.map(\.id))
@@ -667,16 +693,21 @@ final class LibraryStore {
             works.append(work)
         }
         // Every write redraws the shelf, and most syncs bring nothing.
-        guard works != self.works else { return [] }
+        guard works != self.works else {
+            if isNews { save() }
+            return []
+        }
         self.works = works
         save()
         for file in gone.compactMap(\.fileURL) { try? FileManager.default.removeItem(at: file) }
         return moved
     }
 
-    /// For another Apple account, whose library lost none of these.
-    func forgetRemovedBooks() {
+    /// For another Apple account, which removed none of these books and was
+    /// at none of these places.
+    func forgetOtherDevices() {
         removedBooks = [:]
+        knownPlaces = [:]
         save()
     }
 
@@ -850,6 +881,7 @@ final class LibraryStore {
         var pendingReviews: [String: String]?
         var backlog: [BacklogItem]?
         var removedBooks: [String: Date]?
+        var knownPlaces: [String: SyncedPlace]?
     }
 
     private func load() {
@@ -892,6 +924,7 @@ final class LibraryStore {
         pendingReviews = snapshot.pendingReviews ?? [:]
         backlog = snapshot.backlog ?? []
         removedBooks = snapshot.removedBooks ?? [:]
+        knownPlaces = snapshot.knownPlaces ?? [:]
         // Pulled-apart sources keep their new ids from now on.
         if sources.map(\.id) != snapshot.sources.map(\.id) { save() }
     }
@@ -937,7 +970,7 @@ final class LibraryStore {
             works: works, sources: sources, accessRequests: accessRequests, collections: collections,
             seriesRatings: seriesRatings, pendingRatings: pendingRatings,
             seriesReviews: seriesReviews, pendingReviews: pendingReviews, backlog: backlog,
-            removedBooks: removedBooks
+            removedBooks: removedBooks, knownPlaces: knownPlaces
         )
         let generation = writer.next()
         writer.queue.async { [writer, file] in
