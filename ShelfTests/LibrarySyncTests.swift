@@ -141,6 +141,18 @@ struct LibrarySyncTests {
         #expect(phone.library.works[0].fileID == mac.library.works[0].fileID)
     }
 
+    /// The app's own answer to a change stops it anywhere but the main thread.
+    @Test func identifyingFilesSaysSoOnTheMainThread() async throws {
+        let name = "\(UUID().uuidString).cbz"
+        try Data(name.utf8).write(to: Paths.books.appendingPathComponent(name))
+        phone.library.add(Work(kind: .comic, title: "Mine", downloadedFilename: name))
+        var onMain: [Bool] = []
+        phone.library.booksChanged = { onMain.append(Thread.isMainThread) }
+        await phone.library.identifyFiles()
+        #expect(onMain == [true])
+        phone.library.remove(phone.library.works[0])
+    }
+
     @Test func removingSaysWhetherItLeavesYourOtherDevices() {
         #expect(!phone.backup.removedElsewhere([novel("Emma")]).isEmpty)
         #expect(phone.backup.removedElsewhere([Work(title: "Mine", downloadedFilename: "mine.epub")]).isEmpty)

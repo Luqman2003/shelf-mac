@@ -320,7 +320,7 @@ final class LibraryStore {
     /// club would keep insisting you do not have an edition you are
     /// holding. So the shelf is swept once on launch instead of
     /// trusting any single arrival path to have done it.
-    func backfillSourceRefs() async {
+    @MainActor func backfillSourceRefs() async {
         let pending = works.filter { $0.sourceRef == nil && $0.fileURL != nil }
         for work in pending {
             guard let url = work.fileURL else { continue }
@@ -347,7 +347,7 @@ final class LibraryStore {
 
     /// Finds the fingerprint of each file you added before they were kept,
     /// for your other devices to know it by.
-    func identifyFiles() async {
+    @MainActor func identifyFiles() async {
         var found: [Work.ID: String] = [:]
         for work in works where work.fileID == nil && work.serverURL == nil {
             guard let file = work.fileURL else { continue }
