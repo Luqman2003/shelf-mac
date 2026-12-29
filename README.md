@@ -25,7 +25,8 @@ Needs macOS 26 or later.
    [latest release](https://github.com/Luqman2003/shelf-mac/releases/latest).
 2. Open it, then drag Shelf into your Applications folder.
 
-New versions are on the same page. The app does not update itself yet.
+From version 1.2, Shelf updates itself: it says when a new version is
+available, and **Update and restart** puts it in.
 
 ## Your own server
 
@@ -48,15 +49,16 @@ Needs Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 xcodegen generate && open Shelf.xcodeproj
 ```
 
-It runs with no Apple account. A copy you build yourself leaves out iCloud,
-which only the signed release has.
+It runs with no Apple account. A copy you build yourself leaves out iCloud
+and updates, which only the signed release has.
 
 ```bash
 xcodebuild test -project Shelf.xcodeproj -scheme Shelf -destination 'platform=macOS,variant=Mac Catalyst'
 ```
 
 It is a Mac Catalyst app, and shows books with the
-[Readium Swift toolkit](https://github.com/readium/swift-toolkit).
+[Readium Swift toolkit](https://github.com/readium/swift-toolkit). Updates are
+[Sparkle](https://sparkle-project.org)'s.
 `docs/design` says how it should look and behave.
 
 ## License

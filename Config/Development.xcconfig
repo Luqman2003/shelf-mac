@@ -6,3 +6,6 @@ SHELF_ENTITLEMENTS = Config/Development.entitlements
 SHELF_DEVELOPMENT_TEAM =
 CODE_SIGN_STYLE = Manual
 CODE_SIGN_IDENTITY = -
+// Nowhere to update from, so no updater is built in.
+SHELF_UPDATE_FEED =
+SHELF_UPDATE_KEY =

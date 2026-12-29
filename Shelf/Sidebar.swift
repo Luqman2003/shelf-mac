@@ -21,6 +21,7 @@ struct SidebarLayout<Content: View>: View {
     @State private var isOnButton = false
     @State private var isOnSidebar = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let updater = AppUpdater.shared
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -44,6 +45,12 @@ struct SidebarLayout<Content: View>: View {
             isPeeking = false
         }
         .onChange(of: MenuAnswers.shared.frontLayer) { stopPeeking() }
+        // Asked for, the answer is in the sidebar.
+        .onChange(of: updater.isAsked && updater.hasNotice) { _, isAnswered in
+            guard isAnswered else { return }
+            updater.isAsked = false
+            isPinned = true
+        }
         .menuCommand(.sidebar, title: isPinned ? "Hide Sidebar" : "Show Sidebar", perform: togglePinned)
     }
 
@@ -56,6 +63,11 @@ struct SidebarLayout<Content: View>: View {
                 .foregroundStyle(Token.textMuted)
                 .frame(width: 30, height: 24)
                 .contentShape(Rectangle())
+                .overlay(alignment: .topTrailing) {
+                    if !isPinned, updater.hasNotice {
+                        Circle().fill(Token.accentFill).frame(width: 6, height: 6).padding(3)
+                    }
+                }
         }
         .buttonStyle(.icon)
         .onHover { isOn in
@@ -64,6 +76,7 @@ struct SidebarLayout<Content: View>: View {
         }
         .help(isPinned ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)")
         .accessibilityLabel(isPinned ? "Hide sidebar" : "Show sidebar")
+        .accessibilityValue(!isPinned && updater.hasNotice ? "New version available" : "")
         .padding(.leading, TitleBar.shared.isGone ? 13 : 80)
         .padding(.top, 4)
         .ignoresSafeArea()
@@ -111,6 +124,7 @@ struct Sidebar: View {
                 .accessibilityValue(tab == .groups && activity.unreadCount > 0 ? "\(activity.unreadCount) unread" : "")
             }
             Spacer(minLength: 0)
+            if AppUpdater.shared.hasNotice { UpdateNotice().padding(.bottom, 6) }
             row(.profile, height: 44) {
                 YouDot(index: savedColor ?? Profile.color(in: clubs), name: name, size: 28)
                 Text(name).lineLimit(1)

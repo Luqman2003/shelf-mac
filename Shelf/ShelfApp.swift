@@ -102,6 +102,7 @@ struct ShelfApp: App {
         LaunchOptions.addSampleBooks(to: libraryStore)
         #endif
         isNewHere = Gutenberg.isUntouched(sources: libraryStore.sources, works: libraryStore.works)
+        AppUpdater.shared.start()
         // Fonts added in Settings › Reader, so their tiles draw in them.
         CustomFonts.registerAll()
         Self.styleNavigationBars()
@@ -308,6 +309,8 @@ struct RootView: View {
                 if !isOn, selection == .groups { selection = .library }
             }
             .addsBooks(selection: $selection)
+            .menuCommand(.checkForUpdates) { AppUpdater.shared.check() }
+            .onChange(of: AppUpdater.shared.stage) { _, stage in sayAboutUpdate(stage) }
             .rootMenuCommands(selection: $selection, settingsPath: $settingsPath, showsGroups: social)
             .screenBackground()
             .tint(colorScheme == .dark ? .white : .black)
@@ -484,6 +487,25 @@ struct RootView: View {
         var quiet = Transaction()
         quiet.disablesAnimations = true
         withTransaction(quiet) { settingsPath = [] }
+    }
+
+    private static let updateCheckFailed = "Couldn’t check for updates"
+
+    /// The answers to Check for Updates that the sidebar has no place for.
+    private func sayAboutUpdate(_ stage: UpdateStage) {
+        // Asked again, so the last answer is out of date.
+        if stage == .checking { banners.removeAll { $0.title == Self.updateCheckFailed } }
+        guard AppUpdater.shared.isAsked, !AppUpdater.shared.hasNotice else { return }
+        switch stage {
+        case .current:
+            announce(BannerMessage(ok: true, title: "Shelf is up to date", message: "You have the newest version, \(AppInfo.version)."))
+        case .failed:
+            announce(BannerMessage(ok: false, title: Self.updateCheckFailed, message: "Check your internet connection, then try again."))
+        case .misplaced:
+            announce(BannerMessage(ok: false, title: "Shelf can’t update itself here", message: "Quit Shelf, drag it into your Applications folder, and open it from there."))
+        default: return
+        }
+        AppUpdater.shared.isAsked = false
     }
 
     /// Shows a banner, under any already up. The same news is not shown

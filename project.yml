@@ -26,8 +26,8 @@ configFiles:
 
 settings:
   base:
-    MARKETING_VERSION: "1.1.1"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "1.2"
+    CURRENT_PROJECT_VERSION: "5"
     # Language mode 5: Readium 3 is written for it.
     SWIFT_VERSION: "5.0"
     DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
@@ -41,6 +41,10 @@ packages:
   Readium:
     url: https://github.com/readium/swift-toolkit
     exactVersion: 3.11.1
+  # Puts in new versions of the app on GitHub. Used by the Updater plug-in.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.11.1
 
 targets:
   Shelf:
@@ -48,7 +52,7 @@ targets:
     # Mac Catalyst is an iOS target whose only destination is the Mac.
     platform: iOS
     supportedDestinations: [macCatalyst]
-    sources: [Shelf, DockTile/DockIconMessage.swift]
+    sources: [Shelf, DockTile/DockIconMessage.swift, Updater/UpdaterPlugin.swift]
     dependencies:
       - package: Readium
         product: ReadiumShared
@@ -63,6 +67,14 @@ targets:
         codeSign: true
         copy:
           destination: plugins
+      # Built with the app, and put in it by the script below.
+      - target: Updater
+        embed: false
+        link: false
+    postBuildScripts:
+      - name: Add the updater
+        script: '"$SRCROOT/scripts/embed-updater.sh"'
+        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_NAME: Shelf
@@ -84,6 +96,14 @@ targets:
         # Blank in a build signed without iCloud. See CloudProfile.
         ShelfCloudContainer: $(SHELF_CLOUD_CONTAINER)
         ITSAppUsesNonExemptEncryption: false
+        # Where Sparkle looks for a new version, and the key it must be
+        # signed with. Blank in a build that has no updater in it.
+        SUFeedURL: $(SHELF_UPDATE_FEED)
+        SUPublicEDKey: $(SHELF_UPDATE_KEY)
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: true
+        # In the sandbox, a helper outside it does the replacing.
+        SUEnableInstallerLauncherService: true
         NSDockTilePlugIn: DockTile.plugin
         NSAppTransportSecurity:
           # http:// only for localhost, *.local and private addresses.
@@ -154,6 +174,28 @@ targets:
         PROVISIONING_PROFILE_SPECIFIER: ""
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_NSPrincipalClass: ShelfDockTile
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
+
+  # Sparkle is for plain Mac apps, so it is loaded from one of those.
+  Updater:
+    type: bundle
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources: [Updater]
+    dependencies:
+      - package: Sparkle
+        embed: false
+    settings:
+      base:
+        WRAPPER_EXTENSION: plugin
+        PRODUCT_BUNDLE_IDENTIFIER: $(SHELF_BUNDLE_ID).updater
+        DEVELOPMENT_TEAM: $(SHELF_DEVELOPMENT_TEAM)
+        PROVISIONING_PROFILE_SPECIFIER: ""
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSPrincipalClass: ShelfUpdater
+        # Sparkle is in the app's own Frameworks, where it finds its helpers.
+        LD_RUNPATH_SEARCH_PATHS: "@loader_path/../../../../Frameworks"
         ENABLE_HARDENED_RUNTIME: YES
         SKIP_INSTALL: YES
 

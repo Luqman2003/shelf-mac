@@ -15,7 +15,7 @@ import UIKit
 
 /// Everything in the menu bar that a screen can answer.
 enum MenuCommand: Hashable {
-    case about, settings, help
+    case about, checkForUpdates, settings, help
     case addBooks, close
     case find
     case tab(RootTab), sidebar
@@ -31,6 +31,7 @@ enum MenuCommand: Hashable {
     var title: String {
         switch self {
         case .about: "About Shelf"
+        case .checkForUpdates: "Check for Updates…"
         case .settings: "Settings…"
         case .help: "Shelf Help"
         case .addBooks: "Add Books…"
@@ -62,7 +63,7 @@ enum MenuCommand: Hashable {
     /// as menu shortcuts they would be taken from a text field.
     var shortcut: KeyboardShortcut? {
         switch self {
-        case .about, .help, .nextPage, .previousPage, .markFinished: nil
+        case .about, .checkForUpdates, .help, .nextPage, .previousPage, .markFinished: nil
         case .escape: .cancelAction
         case .settings: KeyboardShortcut(",")
         case .addBooks: KeyboardShortcut("o")
@@ -91,7 +92,10 @@ enum MenuCommand: Hashable {
 
 struct ShelfCommands: Commands {
     var body: some Commands {
-        CommandGroup(replacing: .appInfo) { MenuItem(.about) }
+        CommandGroup(replacing: .appInfo) {
+            MenuItem(.about)
+            if AppUpdater.shared.isAvailable { MenuItem(.checkForUpdates) }
+        }
         CommandGroup(replacing: .appSettings) { MenuItem(.settings) }
         // Add Books and Close are `FileMenu`'s.
         CommandGroup(replacing: .printItem) {}

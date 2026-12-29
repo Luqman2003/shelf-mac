@@ -24,9 +24,10 @@ struct ExtensionsView: View {
     @State private var language = "all"
     /// Title Z to A instead of A to Z.
     @State private var reversed = false
-    /// Off unless asked for, and only where the server says which
-    /// extensions are adult (`isNsfw`); an older one does not.
+    /// Off unless asked for.
     @AppStorage("extensions.showNSFW") private var showNSFW = false
+    /// Show NSFW was chosen on a server that can't filter by it.
+    @State private var saysWhyNSFWStays = false
 
     private static let pageSize = 40
 
@@ -42,8 +43,9 @@ struct ExtensionsView: View {
     /// the app has no opinion about manga servers any more.
     private var shim: DiscoverClient { DiscoverClient(source: source, shim: .manga) }
 
-    /// Whether this server says which extensions are adult.
-    private var marksNSFW: Bool { all.contains { $0.isNsfw != nil } }
+    /// Whether this server says which extensions are adult. Only a
+    /// shelf-manga from before December 24, 2026 does not.
+    private var marksNSFW: Bool { all.isEmpty || all.contains { $0.isNsfw != nil } }
 
     /// Adult extensions stay out of both lists unless asked for.
     private func allowed(_ ext: DiscoverClient.Extension) -> Bool {
@@ -97,7 +99,11 @@ struct ExtensionsView: View {
                     showNSFW: $showNSFW,
                     languages: languages,
                     marksNSFW: marksNSFW
-                )
+                ) { saysWhyNSFWStays = true }
+            }
+
+            if saysWhyNSFWStays, !marksNSFW {
+                Notice(text: "\(source.name) can’t tell which extensions are NSFW yet, so all of them are shown. Update its manga add-on to filter them.")
             }
 
             if let error {
@@ -252,6 +258,8 @@ private struct ExtensionsFilter: View {
     @Binding var showNSFW: Bool
     let languages: [String]
     let marksNSFW: Bool
+    /// Show NSFW was chosen, and this server doesn't mark them.
+    let explainNSFW: () -> Void
 
     @Environment(DropdownCenter.self) private var center: DropdownCenter?
     @State private var id = UUID()
@@ -283,31 +291,29 @@ private struct ExtensionsFilter: View {
         code == "all" ? "All" : Locale.current.localizedString(forLanguageCode: code) ?? code.uppercased()
     }
 
-    /// SORT BY Title, then FILTER: the language, and NSFW where the
-    /// server marks it. Title again turns the order round.
+    /// SORT BY Title, then FILTER: the language, and NSFW,
+    /// a switch where the server marks it. Title again turns the order
+    /// round.
     private func openMain() {
-        var labels = ["SORT BY", "Title", "FILTER", "Language"]
-        var switches: [Int: Bool] = [:]
-        if marksNSFW {
-            switches[labels.count] = showNSFW
-            labels.append("Show NSFW")
-        }
+        var details = [1: reversed ? "Z–A ↑" : "A–Z ↓", 3: name(of: language) + " ›"]
+        if !marksNSFW { details[4] = "Unavailable" }
         center?.open(DropdownCenter.Request(
             id: id,
-            labels: labels,
+            labels: ["SORT BY", "Title", "FILTER", "Language", "Show NSFW"],
             selected: 1,
-            details: [1: reversed ? "Z–A ↑" : "A–Z ↓", 3: name(of: language) + " ›"],
+            details: details,
             headers: [0, 2],
             dividers: [2],
-            keepsOpen: [3, 4],
-            switches: switches
+            keepsOpen: marksNSFW ? [3, 4] : [3],
+            switches: marksNSFW ? [4: showNSFW] : [:]
         ) { index in
             switch index {
             case 1: reversed.toggle()
             case 3: openLanguages()
-            case 4:
+            case 4 where marksNSFW:
                 showNSFW.toggle()
                 openMain()
+            case 4: explainNSFW()
             default: break
             }
         })

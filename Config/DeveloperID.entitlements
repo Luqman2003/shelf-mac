@@ -18,5 +18,10 @@
 	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
+	<array>
+		<string>$(SHELF_BUNDLE_ID)-spks</string>
+		<string>$(SHELF_BUNDLE_ID)-spki</string>
+	</array>
 </dict>
 </plist>

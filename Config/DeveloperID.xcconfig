@@ -16,3 +16,8 @@ PROVISIONING_PROFILE_SPECIFIER = Shelf Developer ID
 // Notarization wants a timestamp, and turns away an app a debugger can join.
 OTHER_CODE_SIGN_FLAGS = --timestamp
 CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO
+// The newest release's list of versions. `//` would start a comment.
+SHELF_UPDATE_FEED = https:/$()/github.com/Luqman2003/shelf-mac/releases/latest/download/appcast.xml
+// The public half of the key updates are signed with. The private half is in
+// the Keychain of the Mac that makes the releases.
+SHELF_UPDATE_KEY = ql8WIN9MeCsgzXNhA58W86sug9j0d5/dKIpYDt8WMn0=

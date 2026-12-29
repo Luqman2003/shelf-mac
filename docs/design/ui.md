@@ -159,6 +159,7 @@ One modifier does all of this: `shelfGlass(in:)`, replacing `readerGlass`.
 | Part | |
 |---|---|
 | Sidebar | 204 wide, 8 at the sides. Rows 34 high, 2 apart, 14 pt, icon then word; the open one in `fill`. Profile 44 high at the foot, with a 28 circle. `Token.card`, with a hairline `border` on its right; a shadow when it floats over the page, but not in E-reader |
+| Update notice | In the sidebar, 6 above Profile: `fill`, radius 8, 12 inside. Title 13, version 12 in `textMuted`, then a primary pill 32 high, full width. With the sidebar hidden, a 6 dot in the accent on its button |
 | Window title | Hidden |
 | Tab root header | Title (`display`) left; buttons right |
 | Pushed page header | Round Back left, buttons right, 12 apart; `ScreenTitle` on the next line where the iPhone has one |

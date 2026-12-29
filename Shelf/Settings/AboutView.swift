@@ -3,6 +3,8 @@ import SwiftUI
 /// Settings › About: why Shelf exists, who made it, and where to say
 /// thank you.
 struct AboutView: View {
+    @Bindable private var updater = AppUpdater.shared
+
     var body: some View {
         ShelfPage(title: "About", spacing: 24) {
             VStack(alignment: .leading, spacing: 24) {
@@ -34,6 +36,16 @@ struct AboutView: View {
                 }
             }
             #endif
+
+            if updater.isAvailable {
+                PageSection(title: "Updates") {
+                    ToggleRow(title: "Update automatically", detail: "Looks for a new version on GitHub once a day", isOn: $updater.isAutomatic)
+                    Button { updater.check() } label: {
+                        RowLabel(title: "Check for updates", icon: "arrow.clockwise")
+                    }
+                    .buttonStyle(.row)
+                }
+            }
 
             PageSection(title: "Your data") {
                 Link(destination: AppInfo.privacyURL) {

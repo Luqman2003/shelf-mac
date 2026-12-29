@@ -20,6 +20,7 @@ drawn in the Dock instead (S4), and feedback goes by mailto link (S16).
 | Windows | One. No New Window command. A book does not get its own window. | must |
 | Shell | A sidebar on the left, 204 wide: Library, Discover, Groups, Settings, and at its foot Profile, with your photo and name. The row of the open tab goes back to its first page. | must |
 | Hidden sidebar | The button, View › Hide Sidebar or ⌃⌘S hides it, and the same bring it back. While it is hidden, the pointer on the button brings it up over the page, which does not move; it goes when the pointer has left both for a quarter of a second. | must |
+| New version | Downloaded quietly, then "New version available" above Profile with **Update and restart**. Left alone, it goes in when Shelf quits. Shelf › Check for Updates… asks at once; Settings › About turns it off. Not in a copy you build yourself. | must |
 | Groups tab | Hidden when "Read with groups" is off, as on iPhone. Carries the unread count. | must |
 | Title bar | Holds the traffic lights and, beside them, the button that hides the sidebar. The window title is hidden; it stays "Shelf" for Mission Control and the Window menu. Screens keep their own large title. | must |
 | Pushed pages | Book, series, group, activity and server pages open in place inside their tab. Tabs stay visible. Round Back at top left. | must |
