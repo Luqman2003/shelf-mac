@@ -165,6 +165,7 @@ it changes. **Drop**: not on the Mac.
 | C11 | Delete and report dialogs | Dialogs | | keep | must |
 | C12 | Comment tour: 2 of 10, arrows, passage | Glass bar in the page area | ⌥⌘↑ and ⌥⌘↓ | adapt | must |
 | C13 | Visit from Activity: "Back to Activity", "Return to Ch. 4 · 38%"; records nothing until you return | Same | ⌘[ is Back to Activity | keep | must |
+| C14 | "Continue at Ch. 11 · 80%", when a slow server says where another device left off once the book is open; ✕ stays | Same | Clear of the first line of text | keep | must |
 
 ### Groups
 

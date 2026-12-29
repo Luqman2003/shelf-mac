@@ -33,16 +33,17 @@ extension BookReader {
     }
 
     /// "Ch. 4 · 38%": where Return goes.
-    var returnLabel: String {
-        let saved = (store.work(id: work.id) ?? work).progress
-        let percent = "\(Int((saved * 100).rounded()))%"
+    var returnLabel: String { placeName(at: (store.work(id: work.id) ?? work).progress) }
+
+    func placeName(at progress: Double) -> String {
+        let percent = "\(Int((progress * 100).rounded()))%"
         if isComic {
             if let order = work.seriesOrder {
                 return "Ch. \(order.formatted(.number.precision(.fractionLength(0 ... 1)))) · \(percent)"
             }
             return percent
         }
-        let chapter = ChapterMark.counted(chapterMarks).filter { $0.start <= saved + 0.0001 }.count
+        let chapter = ChapterMark.counted(chapterMarks).filter { $0.start <= progress + 0.0001 }.count
         return chapter > 0 ? "Ch. \(chapter) · \(percent)" : percent
     }
 }

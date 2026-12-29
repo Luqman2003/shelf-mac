@@ -30,7 +30,7 @@ extension BookReader {
         isVoiceOverOn || card != nil || isBarFocused || isPointerOnBar || scrubbing != nil || isVisiting
     }
 
-    func glassButton(_ systemImage: String, label: String, shortcut: String, action: @escaping () -> Void) -> some View {
+    func glassButton(_ systemImage: String, label: String, shortcut: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 17, weight: .medium))
@@ -41,7 +41,7 @@ extension BookReader {
         }
         .buttonStyle(.drawn(in: Circle()))
         .onHover { isPointerOnBar = $0 }
-        .help("\(label) (\(shortcut))")
+        .help(shortcut.map { "\(label) (\($0))" } ?? label)
         .accessibilityLabel(label)
     }
 
@@ -139,11 +139,12 @@ extension BookReader {
     /// The line at the top of the page and the number at its foot. A book
     /// always has them: its title, which becomes the pages left while the
     /// bars are up, and the page in the chapter. A comic's pages run to the
-    /// edges, so it has only the pages left, and only with the bars.
+    /// edges, so it has only the pages left, and only with the bars. The top
+    /// line steps aside for the offer of a later place.
     @ViewBuilder
     var runningInfo: some View {
         let showsBars = bars.isShown
-        let top = isComic ? (showsBars ? pagesLeftLabel : nil) : (showsBars ? pagesLeftLabel ?? work.title : work.title)
+        let top = laterPlace != nil ? nil : isComic ? (showsBars ? pagesLeftLabel : nil) : (showsBars ? pagesLeftLabel ?? work.title : work.title)
         let bottom = isComic || showsBars ? nil : scrolls ? "\(Int(progress * 100))%" : report?.page.map { "\($0 + 1)" }
         if canRead, !isVisiting {
             ZStack {

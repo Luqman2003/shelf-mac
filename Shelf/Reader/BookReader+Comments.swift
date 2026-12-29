@@ -298,7 +298,8 @@ extension BookReader {
             .accessibilityLabel(unread > 0
                 ? "\(unread) unread comments on this page"
                 : "\(comments.count) comments on this page")
-            .padding(.top, 44)
+            // Under the offer of a later place, while there is one.
+            .padding(.top, laterPlace == nil ? 44 : 78)
             .padding(.trailing, 20)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         }

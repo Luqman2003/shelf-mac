@@ -95,6 +95,8 @@ struct BookReader: View {
     /// The last time you went somewhere in the book, which is when its place
     /// was saved.
     @State var lastMove: Move?
+    /// Offered at the top of the page until it is answered.
+    @State var laterPlace: LaterPlace?
     /// Where the chapter on screen starts and ends in the whole book, so a
     /// page turn can move the percentage before Readium says.
     @State var chapterSpan: ClosedRange<Double>?
@@ -257,6 +259,7 @@ struct BookReader: View {
                 runningInfo
                 pageBadge
                 barsOverPage
+                laterPlaceOffer
                 selectionButton
                 endCard
                 cards

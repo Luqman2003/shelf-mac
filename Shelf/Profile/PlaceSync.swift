@@ -7,7 +7,8 @@ import Observation
 /// Only for a server you are signed in to, and only one that says it
 /// keeps places: nothing is sent to any other. The place read last wins.
 /// It is looked up when a book opens and never while one is open, so the
-/// page never moves under you.
+/// page never moves under you. An answer that comes once the book is open
+/// is only offered (`late`).
 ///
 /// Times go to and from the server as how long ago, so two devices whose
 /// clocks disagree still agree on which place is the later one.
@@ -67,6 +68,8 @@ final class PlaceSync {
     @ObservationIgnored private var opened: [Work.ID: ReadingPlace] = [:]
     /// Whether each server keeps places, and when it said so.
     @ObservationIgnored private var keeps: [String: (yes: Bool, asked: Date)] = [:]
+    /// Books whose later place is still being asked for.
+    @ObservationIgnored private var lookups: [Work.ID: Task<Found?, Never>] = [:]
     @ObservationIgnored private var nextSend: Task<Void, Never>?
     @ObservationIgnored private var sending: Task<Void, Never>?
 
@@ -92,19 +95,36 @@ final class PlaceSync {
     // MARK: Opening a book
 
     /// The place to open at, if another device read this book after this
-    /// one did. Nil if it did not, or if the server takes too long.
+    /// one did. Nil if it did not, or if the server takes too long: its
+    /// answer is then `late`.
     func latest(for id: Work.ID) async -> Found? {
         guard let work = store.work(id: id), let book = book(of: work) else { return nil }
         let readHere = readAt(work, book)
-        return await withTaskGroup(of: Found?.self) { group in
-            group.addTask { await self.find(book, readAfter: readHere) }
-            group.addTask { [patience] in
-                try? await Task.sleep(for: patience)
-                return nil
-            }
-            defer { group.cancelAll() }
-            return await group.next() ?? nil
+        let lookup = Task { await find(book, readAfter: readHere) }
+        lookups[id]?.cancel()
+        lookups[id] = lookup
+
+        let (answers, answer) = AsyncStream<(found: Found?, isLate: Bool)>.makeStream()
+        Task { answer.yield((await lookup.value, false)) }
+        let wait = Task { [patience] in
+            try? await Task.sleep(for: patience)
+            answer.yield((nil, true))
         }
+        defer { wait.cancel() }
+        guard let first = await answers.first(where: { _ in true }), !first.isLate else { return nil }
+        if lookups[id] == lookup { lookups[id] = nil }
+        return first.found
+    }
+
+    /// What `latest` gave up waiting for, once the server has said. Nil if
+    /// it had answered in time, if there is no later place, or if the book
+    /// is there already. Going to it is reading, like turning a page.
+    func late(for id: Work.ID) async -> ReadingPlace? {
+        guard let lookup = lookups[id] else { return nil }
+        let found = await lookup.value
+        if lookups[id] == lookup { lookups[id] = nil }
+        guard let found, let work = store.work(id: id), !work.place.isSameSpot(as: found.place) else { return nil }
+        return found.place
     }
 
     private func find(_ book: Book, readAfter readHere: Date?) async -> Found? {
@@ -155,6 +175,7 @@ final class PlaceSync {
 
     func closed(_ id: Work.ID) async {
         opened[id] = nil
+        lookups.removeValue(forKey: id)?.cancel()
         await send()
     }
 
@@ -192,6 +213,9 @@ final class PlaceSync {
         // One at a time, so an older place never lands after a newer one.
         let task = Task { [sending] in
             await sending?.value
+            // Until a slow server has said where another device got to, a
+            // place sent from here would replace that one.
+            for lookup in lookups.values { _ = await lookup.value }
             await deleteWaiting()
             await sendWaiting()
         }
@@ -263,6 +287,8 @@ final class PlaceSync {
     /// Turning it off deletes this login's places from every server.
     func setOn(_ on: Bool) async {
         isOn = on
+        lookups.values.forEach { $0.cancel() }
+        lookups = [:]
         defaults.set(on, forKey: Self.onKey)
         nextSend?.cancel()
         nextSend = nil

@@ -105,6 +105,59 @@ struct PlaceSyncTests {
         #expect(await mac.open("dune") == 0.8)
     }
 
+    /// The answer comes after the book is open: the page stays, and the
+    /// later place is there to go to.
+    @Test func aLatePlaceIsOfferedOnceTheBookIsOpen() async {
+        await mac.read("dune", to: 0.1)
+        await pause()
+        await phone.read("dune", to: 0.8)
+
+        await server.set(.slow)
+        #expect(await mac.open("dune") == 0.1)
+        await mac.turn("dune", to: 0.12)
+        #expect(await mac.places.late(for: mac.work("dune").id)?.progress == 0.8)
+        #expect(mac.work("dune").progress == 0.12)
+    }
+
+    /// Sending this device's place before the slow answer is in would
+    /// replace the later one, and there would be nothing to offer.
+    @Test func aPlaceIsNotSentBeforeTheLateOneIsKnown() async {
+        let quick = Reader(server, login: "ada", pace: .milliseconds(50))
+        await quick.read("dune", to: 0.1)
+        await pause()
+        await phone.read("dune", to: 0.8)
+
+        await server.set(.slowToFind)
+        #expect(await quick.open("dune") == 0.1)
+        await quick.turn("dune", to: 0.12)
+        let late = await quick.places.late(for: quick.work("dune").id)
+        #expect(late?.progress == 0.8)
+
+        // Going there is reading, so it is what the server ends up with.
+        await server.set(.on)
+        await quick.turn("dune", to: 0.8)
+        await quick.close("dune")
+        #expect(await server.progress(of: "dune", for: "ada") == 0.8)
+    }
+
+    @Test func nothingIsOfferedWhenThereIsNoLaterPlace() async {
+        await phone.read("dune", to: 0.3)
+        #expect(await mac.open("dune") == 0.3)
+        // Heard in time.
+        #expect(await mac.places.late(for: mac.work("dune").id) == nil)
+        await mac.turn("dune", to: 0.4)
+        await mac.close("dune")
+
+        await server.set(.slow)
+        // Late, but this device was the last to read.
+        _ = await mac.open("dune")
+        #expect(await mac.places.late(for: mac.work("dune").id) == nil)
+        // Late, and the book is there already.
+        _ = await phone.open("dune")
+        await phone.turn("dune", to: 0.4)
+        #expect(await phone.places.late(for: phone.work("dune").id) == nil)
+    }
+
     @Test func readingOnAfterASlowOpeningCounts() async {
         await mac.read("dune", to: 0.1)
         await phone.read("dune", to: 0.8)
@@ -359,7 +412,7 @@ private final class Reader {
 /// Answers from inside the app: a Mac app in its sandbox may not listen
 /// for connections.
 private actor PlaceServer {
-    enum Mode { case on, down, slow, old }
+    enum Mode { case on, down, slow, slowToFind, old }
 
     nonisolated let url = URL(string: "http://\(UUID().uuidString.lowercased()).test")!
     private var mode = Mode.on
@@ -378,7 +431,7 @@ private actor PlaceServer {
     func serve(_ request: URLRequest, body: Data) async -> (status: Int, json: Data) {
         let login = request.value(forHTTPHeaderField: "Authorization").flatMap { Data(base64Encoded: String($0.dropFirst(6))) }
             .map { String(String(decoding: $0, as: UTF8.self).split(separator: ":")[0]) }
-        if mode == .slow { try? await Task.sleep(for: .seconds(2)) }
+        if mode == .slow || mode == .slowToFind && request.url!.path.hasSuffix("/find") { try? await Task.sleep(for: .seconds(2)) }
         let sent = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
         let (status, answer) = answer("\(request.httpMethod!) \(request.url!.path)", login: login ?? "", sent ?? [:])
         return (status, try! JSONSerialization.data(withJSONObject: answer))

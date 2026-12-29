@@ -41,6 +41,7 @@ extension BookReader {
                 progress: pager.progress,
                 page: ReadingPlace.page(at: pager.progress, of: streamed.count)
             ))
+            Task { await findLaterPlace() }
             await loadComicThreads()
             await beginVisit()
             return
@@ -65,6 +66,7 @@ extension BookReader {
             if opened.isComic {
                 startComic(of: opened.readingOrder.count, at: savedLocator.flatMap(comicPage(at:)))
             }
+            Task { await findLaterPlace() }
             readSourceRef(from: opened)
             await fillInCover(from: opened)
             await loadNavigation(for: opened)
